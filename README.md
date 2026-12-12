@@ -14,6 +14,20 @@ your permission. It also imports footage from any camera, DJI drone flight logs 
 - Documentation: [docs/README.md](docs/README.md)
 - Agent Link: [docs/agent-link.md](docs/agent-link.md) · Privacy: [docs/privacy.md](docs/privacy.md)
 
+## Help wanted: camera and drone owners
+
+Kshan's goal is one fast, native Mac app (Rust core + SwiftUI) for **every** action camera and drone:
+GoPro, DJI, Insta360, Sony, Akaso and more. It is built and tested on a GoPro HERO12 Black today.
+
+If you own another camera or drone, you can help without writing code:
+
+- **Test it:** try Kshan with your camera and tell us what works and what doesn't
+  ([camera support request](https://github.com/manjunani/kshan/issues/new?template=camera_support.yml)).
+- **Share a sample:** a short clip, a flight log (SRT), or the camera's file listing helps add support.
+  Remove anything private first (location, faces, serial numbers).
+- **Write code:** pick an issue labelled [`cameras`](https://github.com/manjunani/kshan/labels/cameras)
+  or [`good first issue`](https://github.com/manjunani/kshan/labels/good%20first%20issue).
+
 ## What it does
 
 | Screen | What you get |

@@ -1,0 +1,44 @@
+name: Camera or drone support
+description: Help Kshan work with your camera or drone.
+labels: [cameras]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping Kshan support more cameras. Before attaching any file, remove location data,
+        faces and serial numbers you don't want to share.
+  - type: input
+    id: model
+    attributes:
+      label: Camera or drone model
+      placeholder: GoPro HERO11 Black / DJI Mini 4 Pro / Insta360 X4 / Sony ZV-1
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How do you get footage onto your Mac?
+      multiple: true
+      options:
+        - USB cable
+        - Wi-Fi
+        - SD card reader
+        - Phone app, then AirDrop or cloud
+  - type: textarea
+    id: tried
+    attributes:
+      label: What did you try in Kshan, and what happened?
+      description: Which screen, what you expected, and what you saw.
+  - type: textarea
+    id: files
+    attributes:
+      label: File types and folder layout
+      description: For example "DCIM/100MEDIA/DJI_0001.MP4 plus DJI_0001.SRT". A file listing or a small sample helps a lot.
+  - type: textarea
+    id: wish
+    attributes:
+      label: What would you most like Kshan to do with this camera?
