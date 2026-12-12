@@ -1,9 +1,9 @@
-//! Auto-backup when a camera connects (R-068).
+//! Auto-backup when a camera connects.
 //!
 //! Setting `auto_backup` (default false) lives in `data_dir()/autobackup.json`. When it is on,
 //! `auto_backup_on_connect` runs one backup per connection: the app passes a connection id (for
 //! example the camera serial plus the time it connected) and a second call with the same id does
-//! nothing. The free-space plan (R-034) runs first; when it is not ok the run is skipped and the
+//! nothing. The free-space plan runs first; when it is not ok the run is skipped and the
 //! reason logged.
 
 use crate::backup::{BackupManager, BackupReport, BackupSource};

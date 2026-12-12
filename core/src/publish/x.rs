@@ -1,4 +1,4 @@
-//! X post with video (R-015), chunked media upload v2.
+//! X post with video, chunked media upload v2.
 //!
 //! 1. POST `/2/media/upload/initialize` {media_type, total_bytes, media_category: tweet_video} -> data.id
 //! 2. POST `/2/media/upload/<id>/append` multipart (segment_index, media), segments <= 4 MiB

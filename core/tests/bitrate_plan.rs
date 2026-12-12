@@ -1,4 +1,4 @@
-//! R-021: the bitrate plan keeps the total under 80% of the measured upload.
+//! the bitrate plan keeps the total under 80% of the measured upload.
 
 use camhub_core::live::planner::{
     next_bitrate, plan, resolution_for_kbps, AUDIO_KBPS, FLOOR_KBPS, PAUSED_TOO_SLOW,

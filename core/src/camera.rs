@@ -63,7 +63,7 @@ pub struct MediaDetails {
     pub fps: Option<f64>,
 }
 
-/// One camera preset, for the preset picker (R-042).
+/// One camera preset, for the preset picker.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CameraPreset {
     pub id: i64,
@@ -74,7 +74,7 @@ pub struct CameraPreset {
     pub active: bool,
 }
 
-/// Recording state for the Camera screen (R-041, R-043).
+/// Recording state for the Camera screen.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct RecordingStatus {
     pub encoding: bool,
@@ -369,7 +369,7 @@ impl Camera {
         self.get_with(&self.bulk, &format!("/gopro/media/telemetry?path={}", query_path(&path)))
     }
 
-    /// Camera temperature over a clip, from the TMPC samples in its telemetry (R-009).
+    /// Camera temperature over a clip, from the TMPC samples in its telemetry.
     pub fn temperature(&self, path: String) -> Result<TempSummary> {
         gpmf::summarize(&gpmf::temperatures(&self.telemetry(path)?))
     }
@@ -389,7 +389,7 @@ impl Camera {
         self.get("/gopro/webcam/stop").map(|_| ())
     }
 
-    /// Starts recording a video (or takes a photo in a photo preset) (R-041).
+    /// Starts recording a video (or takes a photo in a photo preset).
     pub fn shutter_start(&self) -> Result<()> {
         self.enable_wired_control()?;
         match self.get("/gopro/camera/shutter/start") {
@@ -411,26 +411,26 @@ impl Camera {
         }
     }
 
-    /// Stops recording (R-041).
+    /// Stops recording.
     pub fn shutter_stop(&self) -> Result<()> {
         self.enable_wired_control()?;
         self.get("/gopro/camera/shutter/stop").map(|_| ())
     }
 
-    /// The camera's presets with their names and which one is active (R-042).
+    /// The camera's presets with their names and which one is active.
     pub fn presets(&self) -> Result<Vec<CameraPreset>> {
         let body = self.get("/gopro/camera/presets/get")?;
         let active = self.status().ok().map(|s| s.active_preset);
         parse_presets(&body, active)
     }
 
-    /// Switches to the preset with this id (R-042).
+    /// Switches to the preset with this id.
     pub fn load_preset(&self, id: i64) -> Result<()> {
         self.enable_wired_control()?;
         self.get(&format!("/gopro/camera/presets/load?id={id}")).map(|_| ())
     }
 
-    /// Sets the camera clock (R-044). `tz_offset_minutes` is the Mac's current offset from UTC
+    /// Sets the camera clock. `tz_offset_minutes` is the Mac's current offset from UTC
     /// (330 for IST); the camera gets the local date and time for that offset.
     pub fn set_clock(&self, unix_seconds: i64, tz_offset_minutes: i32, dst: bool) -> Result<()> {
         let q = set_date_time_query(unix_seconds, tz_offset_minutes, dst)?;
@@ -438,7 +438,7 @@ impl Camera {
         self.get(&format!("/gopro/camera/set_date_time?{q}")).map(|_| ())
     }
 
-    /// Encoding flag, elapsed seconds, heat warning and battery (R-041, R-043).
+    /// Encoding flag, elapsed seconds, heat warning and battery.
     pub fn recording_status(&self) -> Result<RecordingStatus> {
         let v = self.get_json("/gopro/camera/state")?;
         let st = v
@@ -454,7 +454,7 @@ impl Camera {
         })
     }
 
-    /// Starts the preview stream (UDP MPEG-TS to the Mac on `port`, R-040).
+    /// Starts the preview stream (UDP MPEG-TS to the Mac on `port`).
     pub fn preview_stream_start(&self, port: u16) -> Result<()> {
         self.enable_wired_control()?;
         self.get(&format!("/gopro/camera/stream/start?port={port}")).map(|_| ())

@@ -1,4 +1,4 @@
-//! Live settings (R-018, R-019, R-025) and stream keys.
+//! Live settings and stream keys.
 //!
 //! `data_dir()/live.json` holds the last ticked platforms, the YouTube and X server URLs and
 //! the route. Stream keys never go in that file: YouTube and X keys live in the Keychain under
@@ -19,7 +19,7 @@ pub const ROUTE_RELAY: &str = "relay";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct LiveSettings {
-    /// Platforms ticked last time (R-018).
+    /// Platforms ticked last time.
     pub platforms: Vec<Platform>,
     /// YouTube RTMP server; the key is appended.
     pub youtube_server: String,

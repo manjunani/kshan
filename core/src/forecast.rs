@@ -1,4 +1,4 @@
-//! Heat and battery forecasts (R-051).
+//! Heat and battery forecasts.
 //!
 //! Heating follows T(t) = Tinf - (Tinf - T0) * exp(-t / tau). For a fixed tau the model is linear
 //! in (Tinf, T0), so the fit is a grid search over tau with a 2-parameter least squares at each

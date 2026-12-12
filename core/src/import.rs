@@ -1,4 +1,4 @@
-//! Folder import for clips from any camera (R-063, R-065): DJI, Insta360, GoPro SD cards and
+//! Folder import for clips from any camera: DJI, Insta360, GoPro SD cards and
 //! plain folders. Scans a folder tree, detects the brand from file names, sidecars and
 //! ffprobe tags, and reads duration, size and frame rate with ffprobe.
 
@@ -209,7 +209,7 @@ pub fn thumbnail_path(path: &Path) -> Result<Vec<u8>> {
 
 // ---- UniFFI exports ----
 
-/// Scans a folder for clips from any camera (R-063).
+/// Scans a folder for clips from any camera.
 #[uniffi::export]
 pub fn import_folder(path: String) -> Result<Vec<ImportedClip>> {
     import_folder_path(Path::new(&path))

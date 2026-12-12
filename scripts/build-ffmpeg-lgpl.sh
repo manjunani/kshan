@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the LGPL-2.1 ffmpeg + ffprobe that ship inside Kshan.app (R-073).
+# Builds the LGPL-2.1 ffmpeg + ffprobe that ship inside Kshan.app.
 #
 # - No --enable-gpl, no --enable-nonfree, no --enable-version3: the result is LGPL-2.1-or-later.
 # - No x264/x265: Kshan encodes with Apple VideoToolbox (h264_videotoolbox, hevc_videotoolbox).
@@ -104,7 +104,7 @@ build() {
 write_buildinfo() {
   local info="$PREFIX/BUILDINFO.txt"
   {
-    echo "FFmpeg $VERSION, LGPL-2.1-or-later build for Kshan (R-073)"
+    echo "FFmpeg $VERSION, LGPL-2.1-or-later build for Kshan"
     echo "Built:   $(date -u +%Y-%m-%dT%H:%M:%SZ) on $(sw_vers -productName) $(sw_vers -productVersion) $(uname -m)"
     echo "Source:  $URL"
     echo "Source SHA-256: $SHA256"

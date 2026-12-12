@@ -1,4 +1,4 @@
-//! Practice coach numbers and history (R-046, R-048).
+//! Practice coach numbers and history.
 
 use camhub_core::coach::{analyze_speech, compare_takes, delete_take, list_takes, save_take, FillerCount, SpeechStats, TimedWord};
 

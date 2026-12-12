@@ -1,27 +1,27 @@
-//! Publishing to YouTube, Instagram and X (R-012 to R-017).
+//! Publishing to YouTube, Instagram and X.
 //!
 //! # Exported UniFFI API (what Swift calls)
 //!
 //! Editing (in `crate::edit`):
 //! - `probe(path) -> ProbeInfo`
-//! - `export_trim(input, output, start_s, end_s, sink)` — frame-accurate HEVC trim (R-010)
-//! - `export_vertical(input, output, start_s, end_s, crop_x, sink)` — 1080x1920 H.264 (R-011)
+//! - `export_trim(input, output, start_s, end_s, sink)` — frame-accurate HEVC trim
+//! - `export_vertical(input, output, start_s, end_s, crop_x, sink)` — 1080x1920 H.264
 //!
 //! Sign-in (OAuth 2.0 authorization code + PKCE, loopback redirect `http://127.0.0.1:<port>/callback`):
 //! - `set_client_config(platform, client_id, client_secret)` — client id goes to
 //!   `data_dir()/publish.json`, the secret (when given) to Keychain `<platform>:client_secret`.
 //! - `begin_sign_in(platform) -> SignInStart { auth_url, state }` — Swift opens `auth_url`.
 //! - `complete_sign_in(platform)` — blocks (max 5 min) for the browser redirect, exchanges the
-//!   code and stores tokens in Keychain `<platform>:access|refresh|expires` (never in files, R-012).
+//!   code and stores tokens in Keychain `<platform>:access|refresh|expires` (never in files).
 //! - `sign_out(platform)`, `is_signed_in(platform) -> bool`
 //!
 //! Queue (SQLite at `data_dir()/publish.db`):
-//! - `enqueue_publish(request) -> Vec<i64>` — one job per target (R-016)
+//! - `enqueue_publish(request) -> Vec<i64>` — one job per target
 //! - `list_jobs() -> Vec<PublishJob>`
 //! - `run_queue(sink)` — blocking; call it on a background thread. Runs every unfinished job;
 //!   a failure in one job never stops the others. Returning true from `sink.is_cancelled()`
 //!   pauses the queue: jobs keep their state and resume on the next `run_queue`, also after an
-//!   app restart (R-017).
+//!   app restart.
 //! - `retry_job(id)`, `cancel_job(id)`
 //!
 //! Every base URL is overridable (`Endpoints`, env `CAMHUB_<NAME>_URL`) so tests use local mocks.
@@ -193,7 +193,7 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, account: &str) -> Result<()>;
 }
 
-/// macOS Keychain (service "in.kshan.app").
+/// macOS Keychain (service "io.github.manjunani.kshan").
 pub struct KeychainStore;
 impl SecretStore for KeychainStore {
     fn set(&self, account: &str, secret: &str) -> Result<()> {

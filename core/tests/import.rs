@@ -1,4 +1,4 @@
-//! R-063 to R-065: folder import with brand detection, saved sources, thumbnails, DJI .SRT logs.
+//! folder import with brand detection, saved sources, thumbnails, DJI .SRT logs.
 
 use camhub_core::camera::MediaKind;
 use camhub_core::djisrt::{parse_srt, read_flight_log};

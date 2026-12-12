@@ -4,7 +4,7 @@ import Speech
 import Vision
 import CamHubCore
 
-/// Live director (R-049, R-050): during a rehearsal take it watches the viewfinder and listens on
+/// Live director: during a rehearsal take it watches the viewfinder and listens on
 /// this Mac, and speaks short cues. The take is saved from the camera stream plus the Mac microphone.
 @MainActor
 final class RehearsalModel: ObservableObject {

@@ -3,7 +3,7 @@ import AppKit
 import AVKit
 import CamHubCore
 
-/// Camera-fear practice coach (R-045 to R-048): record or pick a take, analyse it on this Mac,
+/// Camera-fear practice coach: record or pick a take, analyse it on this Mac,
 /// and track progress across takes.
 @MainActor
 final class PracticeModel: ObservableObject {

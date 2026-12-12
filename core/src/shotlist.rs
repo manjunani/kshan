@@ -1,4 +1,4 @@
-//! Shot list (R-052 to R-054): Claude plans shots for a scene, clips are matched to shots by
+//! Shot list: Claude plans shots for a scene, clips are matched to shots by
 //! on-device Vision labels, and "Arrange" joins the matched clips in shot order.
 //!
 //! Plans, clip labels and assignments live in `data_dir()/shotlist.db`.
@@ -175,7 +175,7 @@ pub fn plan_shots_with(client: &ClaudeClient, scene: &str) -> Result<ShotPlan> {
     save_plan(scene.trim(), &title, shots)
 }
 
-/// Asks Claude for a 5 to 10 shot list for `scene` and stores it (R-052).
+/// Asks Claude for a 5 to 10 shot list for `scene` and stores it.
 #[uniffi::export]
 pub fn plan_shots(scene: String) -> Result<ShotPlan> {
     plan_shots_with(&ClaudeClient::from_env()?, &scene)
@@ -217,7 +217,7 @@ pub fn delete_plan(id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Stores the on-device labels of a clip (Swift classifies 3 sampled frames) (R-053).
+/// Stores the on-device labels of a clip (Swift classifies 3 sampled frames).
 #[uniffi::export]
 pub fn save_clip_labels(clip_path: String, labels: Vec<String>) -> Result<()> {
     open_db()?.execute(
@@ -270,7 +270,7 @@ pub fn match_labels(shots: &[Shot], clips: &[(String, Vec<String>)]) -> Vec<Shot
     out
 }
 
-/// Matches all labelled clips to the plan's shots and stores the assignments (R-053).
+/// Matches all labelled clips to the plan's shots and stores the assignments.
 #[uniffi::export]
 pub fn match_shots(plan_id: i64) -> Result<Vec<ShotMatch>> {
     let mut conn = open_db()?;
@@ -352,7 +352,7 @@ pub fn join_clips(clips: &[String], output: &Path, sink: &dyn ProgressSink) -> R
         }
     }
     let tmp = output.with_extension("partial.mp4");
-    // VideoToolbox only (R-072): 8 Mbps H.264 suits 1080p25.
+    // VideoToolbox only: 8 Mbps H.264 suits 1080p25.
     require_videotoolbox("h264_videotoolbox")?;
     args.extend(["-filter_complex", &filter, "-map", "[v]", "-map", "[a]", "-c:v"].iter().map(|s| s.to_string()));
     args.extend(videotoolbox_args("h264_videotoolbox", 8_000));
@@ -408,7 +408,7 @@ pub fn join_clips(clips: &[String], output: &Path, sink: &dyn ProgressSink) -> R
     Ok(())
 }
 
-/// Joins the plan's matched clips in shot order into `output_path` (R-054).
+/// Joins the plan's matched clips in shot order into `output_path`.
 #[uniffi::export]
 pub fn arrange(plan_id: i64, output_path: String, sink: Arc<dyn ProgressSink>) -> Result<()> {
     let clips: Vec<String> = match_shots(plan_id)?.into_iter().filter_map(|m| m.clip_path).collect();

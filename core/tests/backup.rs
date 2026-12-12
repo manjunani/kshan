@@ -1,4 +1,4 @@
-//! Backup engine against a fake camera and folder destinations (R-006, R-007, R-029, R-030).
+//! Backup engine against a fake camera and folder destinations.
 
 mod support;
 

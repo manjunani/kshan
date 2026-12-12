@@ -1,6 +1,6 @@
 //! S3-compatible destinations (rust-s3, sync, path-style). Clips over 100 MB use multipart upload
 //! with 16 MiB parts; the upload id and completed parts are kept in the index so an interrupted
-//! upload resumes and skips completed parts (R-032).
+//! upload resumes and skips completed parts.
 
 use super::engine::{cancelled_err, Store};
 use super::index::{Index, PendingUpload};

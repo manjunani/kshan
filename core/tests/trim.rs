@@ -1,4 +1,4 @@
-//! R-010: trim export within one frame; R-011: vertical export is 1080x1920.
+//! trim export within one frame;: vertical export is 1080x1920.
 #[path = "support_publish/mod.rs"]
 mod support;
 

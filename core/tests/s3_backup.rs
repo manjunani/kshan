@@ -1,4 +1,4 @@
-//! S3 backup with multipart upload that resumes after an interruption (R-032).
+//! S3 backup with multipart upload that resumes after an interruption.
 //! Disk on the build machine is short, so the clip is 40 MiB with an 10 MiB threshold and 8 MiB
 //! parts (5 parts) instead of 300 MB / 100 MB / 16 MiB; the code path is the same.
 

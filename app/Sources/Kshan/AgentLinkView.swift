@@ -2,11 +2,11 @@ import SwiftUI
 import AppKit
 import CamHubCore
 
-/// Hidden Agent Link (R-056 to R-062): unlocked by Option-clicking the core version in Settings.
+/// Hidden Agent Link: unlocked by Option-clicking the core version in Settings.
 @MainActor
 final class AgentLinkModel: ObservableObject {
     static let shared = AgentLinkModel()
-    /// Shown only after an Option-click in this run of the app; never remembered (R-056).
+    /// Shown only after an Option-click in this run of the app; never remembered.
     @Published var unlocked = false
     @Published var settings: AgentLinkSettings?
     @Published var pending: [ApprovalRequest] = []

@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import CamHubCore
 
-/// Holds the camera connection and refreshes status every few seconds (R-001, R-002).
+/// Holds the camera connection and refreshes status every few seconds.
 @MainActor
 final class AppModel: ObservableObject {
     @Published var camera: Camera?
@@ -11,11 +11,11 @@ final class AppModel: ObservableObject {
     @Published var connectionMessage = "Looking for camera…"
     @Published var media: [MediaItem] = []
     @Published var mediaError: String?
-    /// Temperature summary of the newest clip (R-009).
+    /// Temperature summary of the newest clip.
     @Published var temperature: TempSummary?
-    /// Verified copies on folder or mounted NAS destinations, for the offline library (R-033).
+    /// Verified copies on folder or mounted NAS destinations, for the offline library.
     @Published var backups: [LocalBackup] = []
-    /// Heat and battery forecast (R-051).
+    /// Heat and battery forecast.
     @Published var heatForecast: ThermalForecast?
     @Published var heatLabel: String?
     @Published var batteryMinutes: Double?
@@ -106,7 +106,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Auto-backup on plug-in (R-068): once per connection, after the free-space check.
+    /// Auto-backup on plug-in: once per connection, after the free-space check.
     @Published var autoBackupStatus: String?
     private func startAutoBackup(_ cam: Camera) {
         guard autoBackupEnabled() else { return }

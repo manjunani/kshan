@@ -1,4 +1,4 @@
-//! DJI .SRT flight logs (R-064). DJI drones write a subtitle file next to each clip with one
+//! DJI .SRT flight logs. DJI drones write a subtitle file next to each clip with one
 //! block per frame: newer models use `[latitude: ..] [longitude: ..] [rel_alt: .. abs_alt: ..]`,
 //! older ones `GPS(lon,lat,alt)`, `HOME(..)` and `D 12.3m, H 30.2m, H.S 5.2m/s, V.S 0.1m/s`.
 //! Both are reduced to one sample per second.
@@ -179,7 +179,7 @@ pub fn parse_srt(text: &str) -> Vec<FlightSample> {
     out
 }
 
-/// Reads a DJI .SRT flight log into per-second samples (R-064).
+/// Reads a DJI .SRT flight log into per-second samples.
 #[uniffi::export]
 pub fn read_flight_log(path: String) -> Result<Vec<FlightSample>> {
     let bytes = std::fs::read(Path::new(&path))?;

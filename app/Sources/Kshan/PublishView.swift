@@ -12,7 +12,7 @@ extension PublishPlatform: Identifiable, CaseIterable {
     var defaultAspect: PublishAspect { self == .instagram ? .vertical : .landscape }
 }
 
-/// Runs the publish queue in the background (R-016, R-017).
+/// Runs the publish queue in the background.
 @MainActor
 final class PublishQueue: ObservableObject {
     static let shared = PublishQueue()
@@ -110,7 +110,7 @@ struct PublishView: View {
 
 extension PublishJob: Identifiable {}
 
-/// Trim, preview and publish one clip to any mix of platforms (R-010, R-011, R-016).
+/// Trim, preview and publish one clip to any mix of platforms.
 struct EditPublishSheet: View {
     @EnvironmentObject var app: AppModel
     let item: MediaItem
@@ -265,7 +265,7 @@ struct EditPublishSheet: View {
     }
 }
 
-/// Sign-in and app credentials per platform, shown in Settings (R-012).
+/// Sign-in and app credentials per platform, shown in Settings.
 struct PublishAccountsSection: View {
     @State private var signedIn: [PublishPlatform: Bool] = [:]
     @State private var clientIds: [PublishPlatform: String] = [:]

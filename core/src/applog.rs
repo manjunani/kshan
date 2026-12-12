@@ -1,4 +1,4 @@
-//! App log file (R-038): errors shown to the user and Rust panics are appended to
+//! App log file: errors shown to the user and Rust panics are appended to
 //! ~/Library/Logs/Kshan/kshan.log (folder overridable with CAMHUB_LOG_DIR) as
 //! "<RFC3339 time> [context] message".
 

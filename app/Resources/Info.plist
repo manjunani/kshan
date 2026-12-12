@@ -4,7 +4,7 @@
 <dict>
   <key>CFBundleName</key><string>Kshan</string>
   <key>CFBundleDisplayName</key><string>Kshan</string>
-  <key>CFBundleIdentifier</key><string>in.kshan.app</string>
+  <key>CFBundleIdentifier</key><string>io.github.manjunani.kshan</string>
   <key>CFBundleExecutable</key><string>Kshan</string>
   <key>CFBundleIconFile</key><string>Kshan</string>
   <key>NSCameraUsageDescription</key><string>Kshan can use your Mac's camera or a USB webcam for practice takes and the Live director. Video stays on this Mac.</string>

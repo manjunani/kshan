@@ -1,7 +1,7 @@
 # Bundled ffmpeg (LGPL build)
 
-Kshan.app ships its own `ffmpeg` and `ffprobe` in `Contents/MacOS/` (R-073). They are built from
-the official FFmpeg release source under LGPL-2.1-or-later, so Kshan can be sold closed-source.
+Kshan.app ships its own `ffmpeg` and `ffprobe` in `Contents/MacOS/`. They are built from
+the official FFmpeg release source under LGPL-2.1-or-later, with no GPL-only parts.
 Licence notices: `THIRD_PARTY_NOTICES.md`.
 
 **Never ship the Homebrew ffmpeg.** It is built with `--enable-gpl --enable-libx264 --enable-libx265`
@@ -74,7 +74,7 @@ formats `mp4`/`mov`, `mpegts`, `flv`, `image2pipe`, `lavfi`; protocols `file`, `
 The binaries in a given Kshan release are built from the unmodified `ffmpeg-9.0.2.tar.xz` at
 https://ffmpeg.org/releases/ (SHA-256 above) with exactly the flags above. To meet the LGPL source offer:
 
-- ship the LGPL-2.1 text and an FFmpeg notice with the app (THIRD_PARTY_NOTICES, R-074);
+- ship the LGPL-2.1 text and an FFmpeg notice with the app (THIRD_PARTY_NOTICES);
 - state the version, the download URL, the hash and the configure line (the bundled
   `Contents/Resources/ffmpeg-BUILDINFO.txt` has all four);
 - keep a copy of the tarball with each release (or host it next to the download) so the exact source

@@ -1,4 +1,4 @@
-//! Destination config, secrets and the Test action (R-026, R-027, R-028).
+//! Destination config, secrets and the Test action.
 //! No SMB server is available offline: SMB is covered by URL parsing and mount-table parsing;
 //! a mounted share is handled by the same folder code tested here.
 

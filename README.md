@@ -11,6 +11,7 @@ shoot, keep, practise and share your moments, and lets your own AI agents see th
 your permission. It also imports footage from any camera, DJI drone flight logs and Insta360 files.
 
 - [Download](https://github.com/manjunani/kshan/releases/latest) · Roadmap: [ROADMAP.md](ROADMAP.md) · Changelog: [CHANGELOG.md](CHANGELOG.md)
+- Documentation: [docs/README.md](docs/README.md)
 - Agent Link: [docs/agent-link.md](docs/agent-link.md) · Privacy: [docs/privacy.md](docs/privacy.md)
 
 ## What it does
@@ -28,7 +29,7 @@ your permission. It also imports footage from any camera, DJI drone flight logs 
 
 Privacy: transcripts, eye contact, clip labels and the Live director run on the Mac. Only a
 shot-list scene description goes to Claude, and only when you ask. Secrets live in the macOS
-Keychain (service `in.kshan.app`). Agent requests that use the camera or post anything ask you
+Keychain (service `io.github.manjunani.kshan`). Agent requests that use the camera or post anything ask you
 first and are logged.
 
 ## Layout

@@ -1,10 +1,10 @@
-//! Trim and vertical export through ffmpeg / ffprobe (R-010, R-011).
+//! Trim and vertical export through ffmpeg / ffprobe.
 //!
-//! Binaries (R-073): `CAMHUB_FFMPEG` / `CAMHUB_FFPROBE` when set, else the copy bundled next to
+//! Binaries: `CAMHUB_FFMPEG` / `CAMHUB_FFPROBE` when set, else the copy bundled next to
 //! the running executable (Kshan.app/Contents/MacOS), else Homebrew's paths when present (an app
 //! started from Finder has no Homebrew PATH), else the first match on PATH.
 //! Progress comes from `-progress pipe:1` (`out_time_us`). Encoding uses Apple's VideoToolbox
-//! only (R-072, no GPL encoders); `-allow_sw 1` lets it run on Macs without a hardware encoder.
+//! only (no GPL encoders); `-allow_sw 1` lets it run on Macs without a hardware encoder.
 
 use crate::common::ProgressSink;
 use crate::error::{CamError, Result};
@@ -187,7 +187,7 @@ fn s(x: impl ToString) -> String {
     x.to_string()
 }
 
-/// Arguments after `-c:v` for a VideoToolbox encode at `kbps` (R-072). `codec` is
+/// Arguments after `-c:v` for a VideoToolbox encode at `kbps`. `codec` is
 /// `h264_videotoolbox` or `hevc_videotoolbox`.
 pub fn videotoolbox_args(codec: &str, kbps: u64) -> Vec<String> {
     vec![
@@ -246,7 +246,7 @@ fn export_vt(
     }
 }
 
-/// Frame-accurate trim, re-encoded to HEVC at about the source bitrate, audio as AAC (R-010).
+/// Frame-accurate trim, re-encoded to HEVC at about the source bitrate, audio as AAC.
 pub fn export_trim_path(
     input: &Path,
     output: &Path,
@@ -300,7 +300,7 @@ fn trim_with_codec(
     })
 }
 
-/// 1080x1920 H.264 export of a 9:16 crop (R-011). `crop_x` places the crop window:
+/// 1080x1920 H.264 export of a 9:16 crop. `crop_x` places the crop window:
 /// 0.0 = left edge of the frame, 1.0 = right edge.
 pub fn export_vertical_path(
     input: &Path,

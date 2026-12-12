@@ -1,4 +1,4 @@
-//! Destinations config file and secret storage (R-026, R-028).
+//! Destinations config file and secret storage.
 
 use super::Destination;
 use crate::error::{CamError, Result};
@@ -13,7 +13,7 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, account: &str) -> Result<()>;
 }
 
-/// macOS Keychain, service "in.kshan.app".
+/// macOS Keychain, service "io.github.manjunani.kshan".
 pub struct KeychainStore;
 
 impl SecretStore for KeychainStore {

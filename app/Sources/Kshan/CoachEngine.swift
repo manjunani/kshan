@@ -5,7 +5,7 @@ import Vision
 import CamHubCore
 
 /// On-device analysis of a practice take: transcript with word timings (Apple Speech,
-/// on-device only) and eye contact (Apple Vision face pose). Nothing leaves the Mac (R-045, R-047).
+/// on-device only) and eye contact (Apple Vision face pose). Nothing leaves the Mac.
 enum CoachEngine {
     struct Result {
         var transcript: String

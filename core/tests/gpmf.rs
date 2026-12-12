@@ -1,4 +1,4 @@
-//! R-009: TMPC temperature from GPMF telemetry, red flag at >= 60 °C.
+//! TMPC temperature from GPMF telemetry, red flag at >= 60 °C.
 
 use camhub_core::gpmf::{temperature_summary, temperatures, HOT_THRESHOLD_C};
 

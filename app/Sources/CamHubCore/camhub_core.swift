@@ -734,7 +734,7 @@ public protocol CameraProtocol: AnyObject, Sendable {
     func info() throws  -> CameraInfo
     
     /**
-     * Switches to the preset with this id (R-042).
+     * Switches to the preset with this id.
      */
     func loadPreset(id: Int64) throws 
     
@@ -748,35 +748,35 @@ public protocol CameraProtocol: AnyObject, Sendable {
     func mediaList() throws  -> [MediaItem]
     
     /**
-     * The camera's presets with their names and which one is active (R-042).
+     * The camera's presets with their names and which one is active.
      */
     func presets() throws  -> [CameraPreset]
     
     /**
-     * Starts the preview stream (UDP MPEG-TS to the Mac on `port`, R-040).
+     * Starts the preview stream (UDP MPEG-TS to the Mac on `port`).
      */
     func previewStreamStart(port: UInt16) throws 
     
     func previewStreamStop() throws 
     
     /**
-     * Encoding flag, elapsed seconds, heat warning and battery (R-041, R-043).
+     * Encoding flag, elapsed seconds, heat warning and battery.
      */
     func recordingStatus() throws  -> RecordingStatus
     
     /**
-     * Sets the camera clock (R-044). `tz_offset_minutes` is the Mac's current offset from UTC
+     * Sets the camera clock. `tz_offset_minutes` is the Mac's current offset from UTC
      * (330 for IST); the camera gets the local date and time for that offset.
      */
     func setClock(unixSeconds: Int64, tzOffsetMinutes: Int32, dst: Bool) throws 
     
     /**
-     * Starts recording a video (or takes a photo in a photo preset) (R-041).
+     * Starts recording a video (or takes a photo in a photo preset).
      */
     func shutterStart() throws 
     
     /**
-     * Stops recording (R-041).
+     * Stops recording.
      */
     func shutterStop() throws 
     
@@ -788,7 +788,7 @@ public protocol CameraProtocol: AnyObject, Sendable {
     func telemetry(path: String) throws  -> Data
     
     /**
-     * Camera temperature over a clip, from the TMPC samples in its telemetry (R-009).
+     * Camera temperature over a clip, from the TMPC samples in its telemetry.
      */
     func temperature(path: String) throws  -> TempSummary
     
@@ -956,7 +956,7 @@ open func info()throws  -> CameraInfo  {
 }
     
     /**
-     * Switches to the preset with this id (R-042).
+     * Switches to the preset with this id.
      */
 open func loadPreset(id: Int64)throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
@@ -1000,7 +1000,7 @@ open func mediaList()throws  -> [MediaItem]  {
 }
     
     /**
-     * The camera's presets with their names and which one is active (R-042).
+     * The camera's presets with their names and which one is active.
      */
 open func presets()throws  -> [CameraPreset]  {
     return try  FfiConverterSequenceTypeCameraPreset.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -1012,7 +1012,7 @@ open func presets()throws  -> [CameraPreset]  {
 }
     
     /**
-     * Starts the preview stream (UDP MPEG-TS to the Mac on `port`, R-040).
+     * Starts the preview stream (UDP MPEG-TS to the Mac on `port`).
      */
 open func previewStreamStart(port: UInt16)throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
@@ -1032,7 +1032,7 @@ open func previewStreamStop()throws   {try rustCallWithError(FfiConverterTypeCam
 }
     
     /**
-     * Encoding flag, elapsed seconds, heat warning and battery (R-041, R-043).
+     * Encoding flag, elapsed seconds, heat warning and battery.
      */
 open func recordingStatus()throws  -> RecordingStatus  {
     return try  FfiConverterTypeRecordingStatus_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -1044,7 +1044,7 @@ open func recordingStatus()throws  -> RecordingStatus  {
 }
     
     /**
-     * Sets the camera clock (R-044). `tz_offset_minutes` is the Mac's current offset from UTC
+     * Sets the camera clock. `tz_offset_minutes` is the Mac's current offset from UTC
      * (330 for IST); the camera gets the local date and time for that offset.
      */
 open func setClock(unixSeconds: Int64, tzOffsetMinutes: Int32, dst: Bool)throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -1059,7 +1059,7 @@ open func setClock(unixSeconds: Int64, tzOffsetMinutes: Int32, dst: Bool)throws 
 }
     
     /**
-     * Starts recording a video (or takes a photo in a photo preset) (R-041).
+     * Starts recording a video (or takes a photo in a photo preset).
      */
 open func shutterStart()throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
@@ -1070,7 +1070,7 @@ open func shutterStart()throws   {try rustCallWithError(FfiConverterTypeCamError
 }
     
     /**
-     * Stops recording (R-041).
+     * Stops recording.
      */
 open func shutterStop()throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
@@ -1103,7 +1103,7 @@ open func telemetry(path: String)throws  -> Data  {
 }
     
     /**
-     * Camera temperature over a clip, from the TMPC samples in its telemetry (R-009).
+     * Camera temperature over a clip, from the TMPC samples in its telemetry.
      */
 open func temperature(path: String)throws  -> TempSummary  {
     return try  FfiConverterTypeTempSummary_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -1421,7 +1421,7 @@ public protocol LiveSessionProtocol: AnyObject, Sendable {
     func isLive()  -> Bool
     
     /**
-     * Per platform state for the dashboard (R-024). Empty when not live.
+     * Per platform state for the dashboard. Empty when not live.
      */
     func snapshot()  -> [OutputStatus]
     
@@ -1514,7 +1514,7 @@ open func isLive() -> Bool  {
 }
     
     /**
-     * Per platform state for the dashboard (R-024). Empty when not live.
+     * Per platform state for the dashboard. Empty when not live.
      */
 open func snapshot() -> [OutputStatus]  {
     return try!  FfiConverterSequenceTypeOutputStatus.lift(try! rustCall() {
@@ -2086,7 +2086,7 @@ public func FfiConverterTypeViewfinder_lift(_ handle: UInt64) throws -> Viewfind
 
 public struct AgentLinkSettings: Equatable, Hashable {
     /**
-     * Master switch (R-056); off by default.
+     * Master switch; off by default.
      */
     public var enabled: Bool
 
@@ -2094,7 +2094,7 @@ public struct AgentLinkSettings: Equatable, Hashable {
     // declare one manually.
     public init(
         /**
-         * Master switch (R-056); off by default.
+         * Master switch; off by default.
          */enabled: Bool) {
         self.enabled = enabled
     }
@@ -2629,7 +2629,7 @@ public func FfiConverterTypeCameraInfo_lift(_ buf: RustBuffer) throws -> CameraI
 
 
 /**
- * One camera preset, for the preset picker (R-042).
+ * One camera preset, for the preset picker.
  */
 public struct CameraPreset: Equatable, Hashable {
     public var id: Int64
@@ -3526,7 +3526,7 @@ public func FfiConverterTypeLadderStatus_lift(_ buf: RustBuffer) throws -> Ladde
 
 public struct LiveSettings: Equatable, Hashable {
     /**
-     * Platforms ticked last time (R-018).
+     * Platforms ticked last time.
      */
     public var platforms: [Platform]
     /**
@@ -3546,7 +3546,7 @@ public struct LiveSettings: Equatable, Hashable {
     // declare one manually.
     public init(
         /**
-         * Platforms ticked last time (R-018).
+         * Platforms ticked last time.
          */platforms: [Platform], 
         /**
          * YouTube RTMP server; the key is appended.
@@ -3611,7 +3611,7 @@ public func FfiConverterTypeLiveSettings_lift(_ buf: RustBuffer) throws -> LiveS
 
 
 /**
- * A verified copy that can be played from this Mac without the camera (R-033).
+ * A verified copy that can be played from this Mac without the camera.
  */
 public struct LocalBackup: Equatable, Hashable {
     public var clipPath: String
@@ -4417,7 +4417,7 @@ public func FfiConverterTypePublishTarget_lift(_ buf: RustBuffer) throws -> Publ
 
 
 /**
- * Recording state for the Camera screen (R-041, R-043).
+ * Recording state for the Camera screen.
  */
 public struct RecordingStatus: Equatable, Hashable {
     public var encoding: Bool
@@ -5702,7 +5702,7 @@ public func FfiConverterTypeDestinationKind_lift(_ buf: RustBuffer) throws -> De
 
 
 /**
- * Dashboard state of one output (R-024).
+ * Dashboard state of one output.
  */
 
 public enum Health: Equatable, Hashable {
@@ -7466,7 +7466,7 @@ public func setAnthropicKey(key: String)throws   {try rustCallWithError(FfiConve
 }
 }
 /**
- * Words per minute, fillers, pauses (R-046).
+ * Words per minute, fillers, pauses.
  */
 public func analyzeSpeech(words: [TimedWord], totalDurationS: Double, eyeContactRatio: Double?) -> SpeechStats  {
     return try!  FfiConverterTypeSpeechStats_lift(try! rustCall() {
@@ -7479,7 +7479,7 @@ public func analyzeSpeech(words: [TimedWord], totalDurationS: Double, eyeContact
 })
 }
 /**
- * Latest take compared with the first; None with fewer than two takes (R-048).
+ * Latest take compared with the first; None with fewer than two takes.
  */
 public func compareTakes()throws  -> TakeComparison?  {
     return try  FfiConverterOptionTypeTakeComparison.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7506,7 +7506,7 @@ public func listTakes()throws  -> [Take]  {
 })
 }
 /**
- * Stores a take and returns its id (R-048).
+ * Stores a take and returns its id.
  */
 public func saveTake(sourcePath: String, durationS: Double, transcript: String, stats: SpeechStats)throws  -> Int64  {
     return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7520,7 +7520,7 @@ public func saveTake(sourcePath: String, durationS: Double, transcript: String, 
 })
 }
 /**
- * Reads a DJI .SRT flight log into per-second samples (R-064).
+ * Reads a DJI .SRT flight log into per-second samples.
  */
 public func readFlightLog(path: String)throws  -> [FlightSample]  {
     return try  FfiConverterSequenceTypeFlightSample.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7665,7 +7665,7 @@ public func temperatureSummary(gpmf: Data)throws  -> TempSummary  {
 }
 /**
  * Finds up to 8 highlights in a clip from GoPro telemetry, a DJI flight log and the audio
- * (R-066). `gpmf` may be None: a GoPro MP4's own telemetry track is then used when present.
+ * . `gpmf` may be None: a GoPro MP4's own telemetry track is then used when present.
  */
 public func findHighlights(path: String, gpmf: Data?, flightLog: String?, sink: ProgressSink)throws  -> [Highlight]  {
     return try  FfiConverterSequenceTypeHighlight.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7679,7 +7679,7 @@ public func findHighlights(path: String, gpmf: Data?, flightLog: String?, sink: 
 })
 }
 /**
- * Joins highlight parts into one reel of at most 60 s (R-067).
+ * Joins highlight parts into one reel of at most 60 s.
  */
 public func makeReel(clips: [ReelPart], output: String, sink: ProgressSink)throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
@@ -7702,7 +7702,7 @@ public func clipThumbnail(path: String)throws  -> Data  {
 })
 }
 /**
- * Scans a folder for clips from any camera (R-063).
+ * Scans a folder for clips from any camera.
  */
 public func importFolder(path: String)throws  -> [ImportedClip]  {
     return try  FfiConverterSequenceTypeImportedClip.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7894,7 +7894,7 @@ public func signOut(platform: PublishPlatform)throws   {try rustCallWithError(Ff
 }
 }
 /**
- * Joins the plan's matched clips in shot order into `output_path` (R-054).
+ * Joins the plan's matched clips in shot order into `output_path`.
  */
 public func arrange(planId: Int64, outputPath: String, sink: ProgressSink)throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
@@ -7923,7 +7923,7 @@ public func listPlans()throws  -> [ShotPlan]  {
 })
 }
 /**
- * Matches all labelled clips to the plan's shots and stores the assignments (R-053).
+ * Matches all labelled clips to the plan's shots and stores the assignments.
  */
 public func matchShots(planId: Int64)throws  -> [ShotMatch]  {
     return try  FfiConverterSequenceTypeShotMatch.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7934,7 +7934,7 @@ public func matchShots(planId: Int64)throws  -> [ShotMatch]  {
 })
 }
 /**
- * Asks Claude for a 5 to 10 shot list for `scene` and stores it (R-052).
+ * Asks Claude for a 5 to 10 shot list for `scene` and stores it.
  */
 public func planShots(scene: String)throws  -> ShotPlan  {
     return try  FfiConverterTypeShotPlan_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7945,7 +7945,7 @@ public func planShots(scene: String)throws  -> ShotPlan  {
 })
 }
 /**
- * Stores the on-device labels of a clip (Swift classifies 3 sampled frames) (R-053).
+ * Stores the on-device labels of a clip (Swift classifies 3 sampled frames).
  */
 public func saveClipLabels(clipPath: String, labels: [String])throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
@@ -8095,10 +8095,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_set_anthropic_key() != 44999) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_analyze_speech() != 60105) {
+    if (uniffi_camhub_core_checksum_func_analyze_speech() != 64361) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_compare_takes() != 25595) {
+    if (uniffi_camhub_core_checksum_func_compare_takes() != 30859) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_delete_take() != 15254) {
@@ -8107,10 +8107,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_list_takes() != 28055) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_save_take() != 22577) {
+    if (uniffi_camhub_core_checksum_func_save_take() != 16634) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_read_flight_log() != 60975) {
+    if (uniffi_camhub_core_checksum_func_read_flight_log() != 34220) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_export_trim() != 14234) {
@@ -8146,16 +8146,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_temperature_summary() != 8213) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_find_highlights() != 48176) {
+    if (uniffi_camhub_core_checksum_func_find_highlights() != 13858) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_make_reel() != 53689) {
+    if (uniffi_camhub_core_checksum_func_make_reel() != 56015) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_clip_thumbnail() != 57622) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_import_folder() != 58492) {
+    if (uniffi_camhub_core_checksum_func_import_folder() != 25423) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_keychain_delete() != 29724) {
@@ -8224,7 +8224,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_sign_out() != 26299) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_arrange() != 50653) {
+    if (uniffi_camhub_core_checksum_func_arrange() != 22490) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_delete_plan() != 11447) {
@@ -8233,13 +8233,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_list_plans() != 7168) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_match_shots() != 46977) {
+    if (uniffi_camhub_core_checksum_func_match_shots() != 50904) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_plan_shots() != 5317) {
+    if (uniffi_camhub_core_checksum_func_plan_shots() != 37453) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_save_clip_labels() != 34608) {
+    if (uniffi_camhub_core_checksum_func_save_clip_labels() != 59522) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_add_source() != 11654) {
@@ -8272,7 +8272,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_method_camera_info() != 50093) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_camera_load_preset() != 43539) {
+    if (uniffi_camhub_core_checksum_method_camera_load_preset() != 31216) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_method_camera_lrv_url() != 47226) {
@@ -8284,25 +8284,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_method_camera_media_list() != 10814) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_camera_presets() != 36348) {
+    if (uniffi_camhub_core_checksum_method_camera_presets() != 62487) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_camera_preview_stream_start() != 53300) {
+    if (uniffi_camhub_core_checksum_method_camera_preview_stream_start() != 19495) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_method_camera_preview_stream_stop() != 12677) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_camera_recording_status() != 53284) {
+    if (uniffi_camhub_core_checksum_method_camera_recording_status() != 22889) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_camera_set_clock() != 49911) {
+    if (uniffi_camhub_core_checksum_method_camera_set_clock() != 58099) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_camera_shutter_start() != 33145) {
+    if (uniffi_camhub_core_checksum_method_camera_shutter_start() != 621) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_camera_shutter_stop() != 20760) {
+    if (uniffi_camhub_core_checksum_method_camera_shutter_stop() != 8383) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_method_camera_status() != 53318) {
@@ -8311,7 +8311,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_method_camera_telemetry() != 22380) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_camera_temperature() != 20082) {
+    if (uniffi_camhub_core_checksum_method_camera_temperature() != 16041) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_method_camera_thumbnail() != 64974) {
@@ -8350,7 +8350,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_method_livesession_is_live() != 16343) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_method_livesession_snapshot() != 12969) {
+    if (uniffi_camhub_core_checksum_method_livesession_snapshot() != 50691) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_method_livesession_start() != 8238) {

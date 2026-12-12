@@ -1,4 +1,4 @@
-//! YouTube resumable upload (R-013).
+//! YouTube resumable upload.
 //!
 //! 1. POST `<upload>?uploadType=resumable&part=snippet,status` with the metadata
 //!    -> `Location` session URI (saved in the queue so it survives a restart).

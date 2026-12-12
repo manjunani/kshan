@@ -1,4 +1,4 @@
-//! R-052 to R-054: Claude shot planning (mock Messages API), label matching, arrange.
+//! Claude shot planning (mock Messages API), label matching, arrange.
 #[path = "support_publish/mod.rs"]
 mod support;
 
@@ -60,7 +60,7 @@ fn plan_match_and_arrange() {
     let client = ClaudeClient::new(server.url.clone(), "test");
     let plan = plan_shots_with(&client, "  Morning at the lake with friends  ").unwrap();
 
-    // Request shape (R-052).
+    // Request shape.
     let reqs = server.requests();
     assert_eq!(reqs.len(), 2, "one retry");
     let r = &reqs[1];
@@ -95,7 +95,7 @@ fn plan_match_and_arrange() {
     assert_eq!(plan.shots[0].labels, vec!["lake", "water", "sky", "tree"], "lowercased");
     assert_eq!(list_plans().unwrap(), vec![plan.clone()]);
 
-    // Matching with fixture labels (R-053): shots 1-4 covered, 5 (sunset) and 6 (dog) missing.
+    // Matching with fixture labels: shots 1-4 covered, 5 (sunset) and 6 (dog) missing.
     let a = support::make_clip(dir.path(), "a.mp4", 2, 320, 240);
     let b = support::make_clip(dir.path(), "b.mp4", 2, 640, 360);
     let (a, b) = (a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned());
@@ -115,7 +115,7 @@ fn plan_match_and_arrange() {
     assert!(m[4..].iter().all(|x| x.score == 0.0));
     assert!((m[0].score - 3.0 / 5.0).abs() < 1e-9, "lake water sky / 5 words");
 
-    // Arrange (R-054): only real clips can be joined, so give the plan's other clips no match.
+    // Arrange: only real clips can be joined, so give the plan's other clips no match.
     save_clip_labels("/clips/brunch.mp4".into(), vec!["nothing".into()]).unwrap();
     save_clip_labels("/clips/woods.mp4".into(), vec!["nothing".into()]).unwrap();
     let out = dir.path().join("out/joined.mp4");

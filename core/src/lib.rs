@@ -23,17 +23,17 @@ pub mod live;
 pub mod coach;
 pub mod viewfinder;
 
-// AI features (R-049 to R-055)
+// AI features
 pub mod claude;
 pub mod director;
 pub mod forecast;
 pub mod ladder;
 pub mod shotlist;
 
-// Hidden Agent Link (R-056 to R-062)
+// Hidden Agent Link
 pub mod agentlink;
 
-// Camera sources, folder import and highlights (R-063 to R-067)
+// Camera sources, folder import and highlights
 pub mod djisrt;
 pub mod highlights;
 pub mod import;

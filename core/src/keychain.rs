@@ -1,11 +1,11 @@
-//! macOS Keychain storage for passwords, tokens and stream keys (R-012, R-028).
-//! Items live under service "in.kshan.app" with an account id such as
+//! macOS Keychain storage for passwords, tokens and stream keys.
+//! Items live under service "io.github.manjunani.kshan" with an account id such as
 //! "dest:<uuid>", "youtube:refresh", "live:youtube:key".
 
 use crate::error::{CamError, Result};
 use security_framework::passwords;
 
-pub const SERVICE: &str = "in.kshan.app";
+pub const SERVICE: &str = "io.github.manjunani.kshan";
 
 pub fn set_secret(account: &str, secret: &str) -> Result<()> {
     passwords::set_generic_password(SERVICE, account, secret.as_bytes())

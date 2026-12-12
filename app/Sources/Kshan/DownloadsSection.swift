@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Settings section: size of downloaded originals and a Clear button (R-036).
+/// Settings section: size of downloaded originals and a Clear button.
 struct DownloadsSection: View {
     @State private var bytes: UInt64 = 0
     @State private var files = 0

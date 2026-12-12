@@ -1,6 +1,6 @@
 //! Minimal Claude Messages API client (raw HTTP over reqwest blocking; Rust has no official SDK).
 //!
-//! Used by the shot planner (R-052). Structured output: the request carries a JSON schema in
+//! Used by the shot planner. Structured output: the request carries a JSON schema in
 //! `output_config.format`, and the first text block of the reply is parsed as JSON.
 //! Base URL: https://api.anthropic.com, override with `CAMHUB_ANTHROPIC_URL` (tests).
 //! API key: Keychain account "anthropic:api_key", else env `ANTHROPIC_API_KEY`.

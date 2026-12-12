@@ -1,4 +1,4 @@
-//! Publish queue in SQLite (R-016, R-017).
+//! Publish queue in SQLite.
 //!
 //! Each target of a request is its own job: export step, then upload step. Status goes
 //! queued -> exporting -> uploading -> processing -> done | failed | cancelled.
@@ -259,8 +259,8 @@ impl PublishQueue {
     }
 
     /// Runs every unfinished job in order. A failing job is marked failed and the others go on
-    /// (R-016). When `sink.is_cancelled()` turns true the queue pauses: the current job keeps
-    /// its status and saved state, and resumes on the next run (R-017).
+    ///. When `sink.is_cancelled()` turns true the queue pauses: the current job keeps
+    /// its status and saved state, and resumes on the next run.
     pub fn run(&self, sink: &dyn ProgressSink) -> Result<()> {
         let mut tried = HashSet::new();
         loop {

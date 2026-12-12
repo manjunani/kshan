@@ -1,6 +1,6 @@
-//! R-016: a failing platform does not stop the others.
-//! R-017: a queue reopened from the same database resumes an unfinished upload.
-//! R-012: no token in any file under the data folder.
+//! a failing platform does not stop the others.
+//! a queue reopened from the same database resumes an unfinished upload.
+//! no token in any file under the data folder.
 #[path = "support_publish/mod.rs"]
 mod support;
 
@@ -134,7 +134,7 @@ fn failing_x_does_not_stop_youtube_and_instagram() {
     assert_eq!(i.remote_id.as_deref(), Some("IG1"));
     assert_eq!(yt.lock().unwrap().received, std::fs::read(&src).unwrap());
 
-    // R-012: tokens and client secrets live in the store, never in files.
+    // tokens and client secrets live in the store, never in files.
     drop(q);
     let files = all_files(data.path());
     assert!(files.iter().any(|f| f.ends_with("publish.json")));

@@ -1,4 +1,4 @@
-//! Backup of camera clips to one or more destinations (R-006, R-007, R-026 to R-032).
+//! Backup of camera clips to one or more destinations.
 //!
 //! # Exported API (UniFFI free functions, all blocking: call them off the main thread)
 //!
@@ -7,16 +7,16 @@
 //! - `add_smb_destination(name, url, username, password) -> Destination` (url: smb://host/share/sub)
 //! - `add_s3_destination(name, endpoint, bucket, region, prefix, access_key_id, secret_key) -> Destination`
 //! - `set_destination_enabled(id, enabled)`, `remove_destination(id)`
-//! - `test_destination(id) -> TestResult` (writes, reads back and deletes "camhub-test-<random>.txt", R-027)
-//! - `run_backup(camera, sink) -> BackupReport` (R-006, R-007, R-029, R-030, R-032)
-//! - `clip_copies(paths) -> [ClipCopies]`, `has_verified_copy(path) -> bool` (R-031 data side)
-//! - `backup_plan(camera, paths) -> BackupPlan` free-space check (R-034); `run_backup` and
+//! - `test_destination(id) -> TestResult` (writes, reads back and deletes "camhub-test-<random>.txt")
+//! - `run_backup(camera, sink) -> BackupReport`
+//! - `clip_copies(paths) -> [ClipCopies]`, `has_verified_copy(path) -> bool`
+//! - `backup_plan(camera, paths) -> BackupPlan` free-space check; `run_backup` and
 //!   `run_backup_selected` refuse with `CamError::Destination` when it is not ok
-//! - `run_backup_selected(camera, paths, sink) -> BackupReport` (R-035)
-//! - `local_backups() -> [LocalBackup]` verified copies readable on this Mac (R-033)
+//! - `run_backup_selected(camera, paths, sink) -> BackupReport`
+//! - `local_backups() -> [LocalBackup]` verified copies readable on this Mac
 //!
 //! Storage: `data_dir()/destinations.json` holds names, kinds, paths and Keychain account ids only
-//! (R-028); secrets live in the Keychain under service "in.kshan.app", account "dest:<id>".
+//!; secrets live in the Keychain under service "io.github.manjunani.kshan", account "dest:<id>".
 //! `data_dir()/backup.db` (SQLite) holds verified copies and pending S3 multipart uploads.
 //! Clips are staged once under `data_dir()/staging` and copied to every destination that lacks a
 //! verified copy; a copy counts only after its size and SHA-256 read back equal the camera file's.
@@ -41,7 +41,7 @@ use crate::error::{CamError, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Clips larger than this are uploaded to S3 with multipart upload (R-032).
+/// Clips larger than this are uploaded to S3 with multipart upload.
 pub const MULTIPART_THRESHOLD: u64 = 100 * 1024 * 1024;
 /// Multipart part size.
 pub const PART_SIZE: u64 = 16 * 1024 * 1024;
@@ -101,7 +101,7 @@ pub struct ClipCopies {
     pub verified_destination_ids: Vec<String>,
 }
 
-/// A verified copy that can be played from this Mac without the camera (R-033).
+/// A verified copy that can be played from this Mac without the camera.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct LocalBackup {
     pub clip_path: String,
@@ -286,7 +286,7 @@ impl BackupManager {
             .ok_or_else(|| CamError::Destination { msg: format!("no destination {id}") })
     }
 
-    /// Writes, reads back and deletes a small file (R-027). Never fails: errors go in the message.
+    /// Writes, reads back and deletes a small file. Never fails: errors go in the message.
     pub fn test_destination(&self, id: String) -> TestResult {
         let run = || -> Result<String> {
             let dest = self.find(&id)?;
@@ -299,7 +299,7 @@ impl BackupManager {
         }
     }
 
-    /// Bytes to copy against free space of the staging folder and each enabled destination (R-034).
+    /// Bytes to copy against free space of the staging folder and each enabled destination.
     /// `paths`: only these clips (None: every clip on the camera). Never mounts an SMB share: an
     /// unmounted share is treated as offline here.
     pub fn backup_plan(&self, source: &dyn BackupSource, paths: Option<Vec<String>>) -> Result<BackupPlan> {
@@ -403,19 +403,19 @@ impl BackupManager {
         engine::run(&self.dir, &dests, self.secrets.as_ref(), self.write_hook.clone(), self.multipart, &idx, source, only, sink)
     }
 
-    /// Backs up every clip; refuses with `CamError::Destination` when space is short (R-034).
+    /// Backs up every clip; refuses with `CamError::Destination` when space is short.
     pub fn run_backup(&self, source: &dyn BackupSource, sink: Arc<dyn ProgressSink>) -> Result<BackupReport> {
         self.run_checked(source, None, sink)
     }
 
-    /// Backs up only `paths` (R-035); same space check as `run_backup`.
+    /// Backs up only `paths`; same space check as `run_backup`.
     pub fn run_backup_selected(&self, source: &dyn BackupSource, paths: Vec<String>, sink: Arc<dyn ProgressSink>)
         -> Result<BackupReport> {
         self.run_checked(source, Some(&paths), sink)
     }
 
     /// Verified copies on folder destinations and currently mounted SMB shares whose file exists
-    /// on disk (R-033). Never mounts anything.
+    /// on disk. Never mounts anything.
     pub fn local_backups(&self) -> Result<Vec<LocalBackup>> {
         let idx = self.index()?;
         let mut out = Vec::new();
@@ -451,7 +451,7 @@ impl BackupManager {
         Ok(out)
     }
 
-    /// Verified destinations per clip, limited to destinations that still exist (R-031).
+    /// Verified destinations per clip, limited to destinations that still exist.
     pub fn clip_copies(&self, paths: Vec<String>) -> Result<Vec<ClipCopies>> {
         let known: Vec<String> = self.list_destinations()?.into_iter().map(|d| d.id).collect();
         let idx = self.index()?;

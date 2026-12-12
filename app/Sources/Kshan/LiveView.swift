@@ -10,7 +10,7 @@ extension Platform: Identifiable, CaseIterable {
     var aspect: String { self == .instagram ? "9:16 vertical" : "16:9" }
 }
 
-/// Go Live sheet and live dashboard (R-018 to R-024).
+/// Go Live sheet and live dashboard.
 @MainActor
 final class LiveModel: ObservableObject {
     @Published var selected: Set<Platform> = []

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CamHubCore
 
-/// Camera control: live viewfinder, record/photo, presets, heat banner, clock sync (R-040 to R-044).
+/// Camera control: live viewfinder, record/photo, presets, heat banner, clock sync.
 @MainActor
 final class CameraControlModel: ObservableObject {
     @Published var frame: NSImage?
@@ -89,7 +89,7 @@ final class CameraControlModel: ObservableObject {
     }
 }
 
-/// Logs an error to ~/Library/Logs/Kshan/camhub.log and returns the text to show (R-038).
+/// Logs an error to ~/Library/Logs/Kshan/camhub.log and returns the text to show.
 func report(_ context: String, _ error: Error) -> String {
     let text = friendlyError(error)
     appLog(level: "error", context: context, message: text)
@@ -210,7 +210,7 @@ func friendlyError(_ error: Error) -> String {
     return error.localizedDescription
 }
 
-/// Heat and battery forecast for the current settings (R-051).
+/// Heat and battery forecast for the current settings.
 struct ForecastRow: View {
     @EnvironmentObject var app: AppModel
     var body: some View {

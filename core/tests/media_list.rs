@@ -1,4 +1,4 @@
-//! R-003 / R-004: parse the recorded /gopro/media/list and /gopro/media/info responses.
+//! /: parse the recorded /gopro/media/list and /gopro/media/info responses.
 
 use camhub_core::camera::{Camera, MediaKind};
 use camhub_core::media::{kind_for, lrv_name, lrv_path, parse_media_info, parse_media_list};

@@ -1,4 +1,4 @@
-//! kshan-mcp over stdio against a fake camera (R-057 to R-059). Offline only.
+//! kshan-mcp over stdio against a fake camera. Offline only.
 //! Builds the kshan-mcp binary into the same target dir, then speaks JSON-RPC to it.
 
 use base64::Engine;
@@ -200,7 +200,7 @@ fn mcp_server_tools_approvals_and_audit() {
     assert_eq!(bytes, fixture("thumb.jpg"));
     assert!(said.contains("Thumbnail of the newest clip"), "{said}");
 
-    // R-069: a live viewfinder frame under 5 s old wins over the thumbnail.
+    // a live viewfinder frame under 5 s old wins over the thumbnail.
     let live = data.path().join("live_frame.jpg");
     let frame = b"\xFF\xD8live-frame\xFF\xD9".to_vec();
     camhub_core::viewfinder::write_live_frame(&live, &frame).unwrap();

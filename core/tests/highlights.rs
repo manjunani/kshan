@@ -1,4 +1,4 @@
-//! R-066, R-067: highlight finder (GPMF motion, DJI speed, audio loudness) and reels.
+//! highlight finder (GPMF motion, DJI speed, audio loudness) and reels.
 
 use camhub_core::common::NoProgress;
 use camhub_core::edit::{ffmpeg_path, probe_path};

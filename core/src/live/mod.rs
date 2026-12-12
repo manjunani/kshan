@@ -1,4 +1,4 @@
-//! Phase 3: multistream live (R-018 to R-025).
+//! Phase 3: multistream live.
 //!
 //! The camera runs in webcam mode and sends MPEG-TS over UDP to the Mac (port 8554).
 //! [`ingest::Ingest`] copies every packet to one local UDP port per output, and each
@@ -73,7 +73,7 @@ impl Platform {
     }
 }
 
-/// Dashboard state of one output (R-024).
+/// Dashboard state of one output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Health {
     Green,
@@ -242,7 +242,7 @@ impl LiveSession {
                 .map_err(|e| CamError::Live { msg: format!("supervisor thread: {e}") })?
         };
 
-        // R-018: remember the last ticked platforms.
+        // remember the last ticked platforms.
         cfg.platforms = self.platforms.clone();
         let _ = settings::save(&settings::settings_path(), &cfg);
 
@@ -268,7 +268,7 @@ impl LiveSession {
         self.running.lock().unwrap().is_some()
     }
 
-    /// Per platform state for the dashboard (R-024). Empty when not live.
+    /// Per platform state for the dashboard. Empty when not live.
     pub fn snapshot(&self) -> Vec<OutputStatus> {
         match &*self.running.lock().unwrap() {
             Some(r) => r.supervisor.lock().unwrap().snapshot(),

@@ -1,4 +1,4 @@
-//! Agent Link (R-056 to R-062): lets your own agents use the camera through the local MCP server
+//! Agent Link: lets your own agents use the camera through the local MCP server
 //! (`kshan-mcp`), but only with the switch on and, for anything that captures or sends data, the
 //! user's approval.
 //!

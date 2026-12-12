@@ -1,9 +1,9 @@
-//! Live viewfinder for the Camera screen (R-040).
+//! Live viewfinder for the Camera screen.
 //!
 //! The camera sends MPEG-TS over UDP to the Mac (preview stream, or webcam mode as a fallback).
 //! ffmpeg decodes it to MJPEG at 12 fps on stdout; a reader thread splits the stream on the JPEG
 //! start/end markers and keeps the latest frame for Swift to draw. The newest frame is also saved
-//! to `data_dir()/live_frame.jpg` at most twice a second, for the MCP `snapshot` tool (R-069).
+//! to `data_dir()/live_frame.jpg` at most twice a second, for the MCP `snapshot` tool.
 
 use crate::camera::Camera;
 use crate::error::{CamError, Result};
@@ -94,7 +94,7 @@ impl Viewfinder {
             .args(["-fflags", "nobuffer", "-flags", "low_delay", "-probesize", "500000", "-analyzeduration", "1000000", "-f", "mpegts", "-i", &input])
             .args(["-map", "0:v", "-an", "-vf", "scale=960:-2", "-fps_mode", "passthrough", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "pipe:1"]);
         if let Some(path) = self.record_to.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            // Second output: the camera's H.264 stream copied as-is (rehearsal takes, R-049).
+            // Second output: the camera's H.264 stream copied as-is (rehearsal takes).
             cmd.args(["-map", "0:v", "-c:v", "copy", "-f", "mpegts", "-y", &path]);
         }
         cmd.stdin(Stdio::null())

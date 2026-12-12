@@ -1,4 +1,4 @@
-//! Approval wait (R-058): a request row is inserted as pending, the app shows Approve/Deny, and the
+//! Approval wait: a request row is inserted as pending, the app shows Approve/Deny, and the
 //! asking side polls the row every 250 ms until it is decided or the timeout passes (then expired).
 
 use super::store;

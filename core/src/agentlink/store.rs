@@ -9,7 +9,7 @@ const STALE_PENDING_S: i64 = 600;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AgentLinkSettings {
-    /// Master switch (R-056); off by default.
+    /// Master switch; off by default.
     pub enabled: bool,
 }
 
@@ -167,7 +167,7 @@ pub(crate) fn expire_approval(id: i64) -> Result<String> {
     Ok(conn.query_row("SELECT status FROM approvals WHERE id = ?1", params![id], |r| r.get(0))?)
 }
 
-/// Appends one audit row (R-059).
+/// Appends one audit row.
 pub fn record_audit(caller: &str, tool: &str, decision: &str, result_bytes: u64, note: &str) -> Result<()> {
     open()?.execute(
         "INSERT INTO audit (at, caller, tool, decision, result_bytes, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",

@@ -1,4 +1,4 @@
-//! R-055: confidence ladder unlock decisions.
+//! confidence ladder unlock decisions.
 
 use camhub_core::coach::SpeechStats;
 use camhub_core::ladder::{ladder_record_take, ladder_reset, ladder_status, take_passes};

@@ -46,7 +46,7 @@ Agent Link lets your own AI agents (any MCP client you connect) work with Kshan.
 ## Secrets
 
 Passwords, API keys and sign-in tokens are kept in the macOS **Keychain** under the service
-`in.kshan.app`, never in plain files.
+`io.github.manjunani.kshan`, never in plain files.
 
 ## No analytics
 
@@ -58,7 +58,7 @@ phone home.
 1. Quit Kshan.
 2. Delete the folder `~/Library/Application Support/Kshan` (settings, backup index, practice
    takes, transcripts, shot lists, Agent Link audit log and the live frame).
-3. Open **Keychain Access**, search for `in.kshan.app`, and delete those items (sign-in tokens,
+3. Open **Keychain Access**, search for `io.github.manjunani.kshan`, and delete those items (sign-in tokens,
    API keys, network share and storage passwords).
 4. Your clips and backups stay where you put them (camera, disks, shares, storage); delete them
    there if you want them gone. Anything you published must be deleted on that service.

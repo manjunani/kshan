@@ -10,7 +10,7 @@
 
 use crate::error::{CamError, Result};
 
-/// Temperature at or above this (°C) is flagged hot (R-009).
+/// Temperature at or above this (°C) is flagged hot.
 pub const HOT_THRESHOLD_C: f32 = 60.0;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]

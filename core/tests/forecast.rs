@@ -1,4 +1,4 @@
-//! R-051: heating fit, shutdown and battery forecasts, per-preset history.
+//! heating fit, shutdown and battery forecasts, per-preset history.
 
 use camhub_core::forecast::{
     fit_heating, forecast_battery, forecast_preset, forecast_shutdown, heat_profile, record_clip_heat, BatteryPoint,

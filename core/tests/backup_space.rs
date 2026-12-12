@@ -1,4 +1,4 @@
-//! Free-space check, selected backup and offline library copies (R-033, R-034, R-035).
+//! Free-space check, selected backup and offline library copies.
 
 mod support;
 

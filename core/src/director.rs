@@ -1,7 +1,7 @@
-//! Live director (R-049): turns face and speech events into short spoken cues.
+//! Live director: turns face and speech events into short spoken cues.
 //!
 //! Pure logic; Swift feeds face detection results, the running word count from live speech
-//! recognition and a clock tick, and speaks the returned cues. Nothing leaves the Mac (R-050).
+//! recognition and a clock tick, and speaks the returned cues. Nothing leaves the Mac.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;

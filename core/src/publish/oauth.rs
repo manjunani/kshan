@@ -1,4 +1,4 @@
-//! OAuth 2.0 sign-in: authorization code + PKCE with a loopback redirect (R-012).
+//! OAuth 2.0 sign-in: authorization code + PKCE with a loopback redirect.
 //!
 //! Tokens are stored only through `SecretStore` (the Keychain in the app) under
 //! `<platform>:access`, `<platform>:refresh`, `<platform>:expires` (unix seconds).
@@ -59,7 +59,7 @@ fn scopes(p: PublishPlatform) -> &'static str {
     match p {
         PublishPlatform::YouTube => "https://www.googleapis.com/auth/youtube.upload",
         PublishPlatform::X => "tweet.read tweet.write users.read media.write offline.access",
-        // Facebook Login for Business (R-071).
+        // Facebook Login for Business.
         PublishPlatform::Instagram => "instagram_basic,instagram_content_publish,pages_show_list,business_management",
     }
 }
@@ -263,7 +263,7 @@ fn exchange_code(env: &PublishEnv, p: PublishPlatform, code: &str, verifier: &st
             store_tokens(store, p, &v)
         }
         PublishPlatform::Instagram => {
-            // Facebook Login for Business (R-071): code -> short-lived user token -> long-lived
+            // Facebook Login for Business: code -> short-lived user token -> long-lived
             // (about 60 days) -> IG business account id from the user's Pages.
             let secret = secret.ok_or_else(|| auth_err(p, "Instagram (Facebook Login) needs the app secret"))?;
             let url = with_query(

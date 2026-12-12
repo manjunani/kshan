@@ -1,4 +1,4 @@
-//! Saved camera sources (R-063): folders the user added (an SD card, a DJI or Insta360 export
+//! Saved camera sources: folders the user added (an SD card, a DJI or Insta360 export
 //! folder), kept in data_dir()/sources.json so the library can rescan them.
 
 use crate::common::data_dir;

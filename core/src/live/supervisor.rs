@@ -1,4 +1,4 @@
-//! Owns the outputs during a live session (R-022, R-023, R-024).
+//! Owns the outputs during a live session.
 //!
 //! `tick()` runs about once a second:
 //! - Green when speed >= 0.97, Yellow when 0.85..0.97 or reconnecting, Red when the speed is

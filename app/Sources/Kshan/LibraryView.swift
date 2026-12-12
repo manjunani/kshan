@@ -81,7 +81,7 @@ struct LibraryView: View {
 }
 
 extension LibraryView {
-    /// Backs up only the picked clips after a free-space check (R-034, R-035).
+    /// Backs up only the picked clips after a free-space check.
     func backupSelected() async {
         guard let cam = model.camera else { return }
         let paths = Array(picked)
@@ -102,7 +102,7 @@ extension LibraryView {
     }
 }
 
-/// Clips available from backups while the camera is unplugged (R-033).
+/// Clips available from backups while the camera is unplugged.
 struct OfflineLibrary: View {
     let backups: [LocalBackup]
     @Binding var selection: String?
@@ -296,7 +296,7 @@ struct MediaDetailView: View {
             if FileManager.default.fileExists(atPath: localFileURL.path) {
                 player = AVPlayer(url: localFileURL); playingFull = true
             } else if let lrv = cam.lrvUrl(path: path), let url = URL(string: lrv) {
-                // Low-res preview streamed from the camera: fast scrubbing (R-004).
+                // Low-res preview streamed from the camera: fast scrubbing.
                 player = AVPlayer(url: url)
             }
         }

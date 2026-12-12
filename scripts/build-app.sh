@@ -14,7 +14,7 @@ cp target/release/kshan-mcp "$APP/Contents/MacOS/kshan-mcp"
 cp app/Resources/Info.plist "$APP/Contents/Info.plist"
 cp THIRD_PARTY_NOTICES.md docs/privacy.md "$APP/Contents/Resources/"
 cp app/Resources/Kshan.icns "$APP/Contents/Resources/Kshan.icns"
-# Bundled LGPL ffmpeg/ffprobe (R-073); built by scripts/build-ffmpeg-lgpl.sh. Never ship the GPL Homebrew build.
+# Bundled LGPL ffmpeg/ffprobe; built by scripts/build-ffmpeg-lgpl.sh. Never ship the GPL Homebrew build.
 FF="build/ffmpeg-lgpl/bin"
 if [[ -x "$FF/ffmpeg" && -x "$FF/ffprobe" ]]; then
   cp "$FF/ffmpeg" "$FF/ffprobe" "$APP/Contents/MacOS/"

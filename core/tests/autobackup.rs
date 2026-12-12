@@ -1,4 +1,4 @@
-//! R-068: auto-backup on connect runs once per connection, never when off, and not when space is short.
+//! auto-backup on connect runs once per connection, never when off, and not when space is short.
 
 mod support;
 

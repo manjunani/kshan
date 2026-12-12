@@ -1,4 +1,4 @@
-//! R-013: a dropped connection mid-upload resumes from the server's confirmed offset;
+//! a dropped connection mid-upload resumes from the server's confirmed offset;
 //! the mock receives every byte exactly once, in order.
 #[path = "support_publish/mod.rs"]
 mod support;

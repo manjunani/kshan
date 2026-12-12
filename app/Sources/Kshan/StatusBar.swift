@@ -1,7 +1,7 @@
 import SwiftUI
 import CamHubCore
 
-/// Bottom bar: connection, model, firmware, battery, free space, temperature (R-001, R-009).
+/// Bottom bar: connection, model, firmware, battery, free space, temperature.
 struct StatusBar: View {
     @EnvironmentObject var model: AppModel
 

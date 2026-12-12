@@ -1,4 +1,4 @@
-//! R-018, R-019, R-025: settings round-trip, relay route rejected, Instagram key never on disk.
+//! settings round-trip, relay route rejected, Instagram key never on disk.
 //! Uses a temp data dir and an in-memory secret store (never the real Keychain).
 
 use camhub_core::live::settings::{self, key_account, MemoryStore, SecretStore, StreamKeys};

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CamHubCore
 
-/// Backup destinations and the Back up action (R-006, R-026 to R-031).
+/// Backup destinations and the Back up action.
 @MainActor
 final class BackupModel: ObservableObject {
     @Published var destinations: [Destination] = []
@@ -209,7 +209,7 @@ struct AddDestinationSheet: View {
     }
 }
 
-/// Which destinations hold a verified copy of a clip (R-031). Cached per refresh.
+/// Which destinations hold a verified copy of a clip. Cached per refresh.
 @MainActor
 final class BackupBadgeCache: ObservableObject {
     static let shared = BackupBadgeCache()

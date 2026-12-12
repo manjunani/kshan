@@ -76,7 +76,7 @@ pub(crate) fn connect(dest: &Destination, secrets: &dyn SecretStore, hook: Optio
     }
 }
 
-/// R-027: write, read back and delete "camhub-test-<random>.txt". Returns the file name.
+/// write, read back and delete "camhub-test-<random>.txt". Returns the file name.
 pub(crate) fn test_store(store: &dyn Store) -> Result<String> {
     let name = format!("camhub-test-{}.txt", hex::encode(rand::random::<[u8; 6]>()));
     let data = format!("Kshan destination test {}\n", chrono::Utc::now().to_rfc3339()).into_bytes();

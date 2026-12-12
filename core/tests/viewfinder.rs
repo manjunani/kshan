@@ -1,4 +1,4 @@
-//! Viewfinder decoding (R-040): a test MPEG-TS stream over UDP becomes JPEG frames.
+//! Viewfinder decoding: a test MPEG-TS stream over UDP becomes JPEG frames.
 
 use camhub_core::viewfinder::{take_jpegs, Viewfinder};
 use std::process::{Command, Stdio};

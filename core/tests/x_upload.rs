@@ -1,4 +1,4 @@
-//! R-015: X chunked media upload + post, happy path against a mock; asserts the call sequence.
+//! X chunked media upload + post, happy path against a mock; asserts the call sequence.
 #[path = "support_publish/mod.rs"]
 mod support;
 

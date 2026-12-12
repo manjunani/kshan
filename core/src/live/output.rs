@@ -1,4 +1,4 @@
-//! The one trait every stream output implements (R-025).
+//! The one trait every stream output implements.
 //!
 //! Today each ticked platform gets an [`crate::live::rtmp::RtmpOutput`] that pushes RTMP
 //! straight from the Mac ("Direct from Mac"). The YouTube, X and Instagram outputs are all

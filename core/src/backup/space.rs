@@ -1,4 +1,4 @@
-//! Free-space check before a backup (R-034).
+//! Free-space check before a backup.
 
 use crate::error::{CamError, Result};
 use std::path::Path;

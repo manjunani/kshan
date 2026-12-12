@@ -4,7 +4,7 @@ import AVFoundation
 import Vision
 import CamHubCore
 
-/// Shot-list director (R-052 to R-054): Claude plans shots for a scene, clips on this Mac are
+/// Shot-list director: Claude plans shots for a scene, clips on this Mac are
 /// labelled on-device and matched to shots, and "Arrange" joins them in story order.
 @MainActor
 final class ShotListModel: ObservableObject {

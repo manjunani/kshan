@@ -1,4 +1,4 @@
-//! kshan-mcp: Kshan's Agent Link as a local MCP server (R-057 to R-059).
+//! kshan-mcp: Kshan's Agent Link as a local MCP server.
 //!
 //! Stdio, JSON-RPC 2.0, one message per line, protocol 2025-06-18. Tools that capture or send data
 //! (snapshot, record_clip) wait for Approve/Deny in the Kshan app; every tools/call
@@ -92,7 +92,7 @@ fn latest_take_feedback() -> Result<Done, String> {
     )))
 }
 
-/// A live frame counts as fresh for this long (R-069).
+/// A live frame counts as fresh for this long.
 const LIVE_FRAME_MAX_AGE: Duration = Duration::from_secs(5);
 
 /// The viewfinder's saved frame and its age, when it was written less than 5 s ago.

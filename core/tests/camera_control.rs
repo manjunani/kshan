@@ -1,4 +1,4 @@
-//! Camera control against a local fake camera (R-041 to R-044). Offline only.
+//! Camera control against a local fake camera. Offline only.
 
 use camhub_core::camera::{preset_title_name, set_date_time_query, Camera};
 use std::io::{Read, Write};

@@ -1,4 +1,4 @@
-//! R-014, R-071: Reels via Facebook Login for Business against a mock; asserts the call sequences
+//! Reels via Facebook Login for Business against a mock; asserts the call sequences
 //! of sign-in (code -> long-lived token -> IG business account) and the resumable publish.
 #[path = "support_publish/mod.rs"]
 mod support;

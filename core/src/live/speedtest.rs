@@ -1,4 +1,4 @@
-//! Upload speed test before going live (R-021).
+//! Upload speed test before going live.
 
 use crate::error::{CamError, Result};
 use std::time::{Duration, Instant};

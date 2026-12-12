@@ -3,7 +3,7 @@ import AppKit
 import AVKit
 import CamHubCore
 
-/// Import from any camera or drone (R-063 to R-065) and the highlight finder (R-066, R-067).
+/// Import from any camera or drone and the highlight finder.
 @MainActor
 final class ImportModel: ObservableObject {
     @Published var sources: [ClipSource] = []

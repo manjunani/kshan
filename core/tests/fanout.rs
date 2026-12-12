@@ -1,4 +1,4 @@
-//! R-022, R-023: one failing output does not touch the others and reconnects with backoff;
+//! one failing output does not touch the others and reconnects with backoff;
 //! slow health lowers the bitrate within 5 s and steady health raises it again.
 //! Uses fake outputs through the StreamOutput trait and a manual clock (no network, no ffmpeg).
 

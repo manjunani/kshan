@@ -1,4 +1,4 @@
-//! Highlight finder and reels (R-066, R-067).
+//! Highlight finder and reels.
 //!
 //! Signals, each on a 0.5 s grid and normalised to 0-1 over the clip:
 //! - GoPro GPMF ACCL (m/s²): deviation from 1 g ("impact"), near free fall ("jump").
@@ -8,7 +8,7 @@
 //!
 //! Combined score = max(motion, audio), plus a small bonus when both are high. Peaks are at
 //! least 4 s apart, each grows into a 3-8 s window, up to 8 highlights, best first.
-//! Reels are re-encoded with h264_videotoolbox + AAC only (VideoToolbox, R-072).
+//! Reels are re-encoded with h264_videotoolbox + AAC only (VideoToolbox).
 
 use crate::common::ProgressSink;
 use crate::djisrt::{parse_srt, FlightSample};
@@ -552,7 +552,7 @@ fn run_ffmpeg(args: &[String], total_us: u64, sink: &dyn ProgressSink) -> Result
 // ---- UniFFI exports ----
 
 /// Finds up to 8 highlights in a clip from GoPro telemetry, a DJI flight log and the audio
-/// (R-066). `gpmf` may be None: a GoPro MP4's own telemetry track is then used when present.
+///. `gpmf` may be None: a GoPro MP4's own telemetry track is then used when present.
 #[uniffi::export]
 pub fn find_highlights(
     path: String,
@@ -563,7 +563,7 @@ pub fn find_highlights(
     find_highlights_path(Path::new(&path), gpmf, flight_log.as_deref().map(Path::new), sink.as_ref())
 }
 
-/// Joins highlight parts into one reel of at most 60 s (R-067).
+/// Joins highlight parts into one reel of at most 60 s.
 #[uniffi::export]
 pub fn make_reel(clips: Vec<ReelPart>, output: String, sink: Arc<dyn ProgressSink>) -> Result<()> {
     make_reel_path(&clips, Path::new(&output), sink.as_ref())

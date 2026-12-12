@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CamHubCore
 
-/// App settings. The live route shows the cloud relay as a disabled future option (R-025).
+/// App settings. The live route shows the cloud relay as a disabled future option.
 struct SettingsView: View {
     @ObservedObject private var agentLink = AgentLinkModel.shared
     @State private var settings: LiveSettings?
@@ -37,10 +37,10 @@ struct SettingsView: View {
             Section("About") {
                 LabeledContent("Core version", value: coreVersion())
                     .contentShape(Rectangle())
-                    // Hidden: Option-click unlocks Agent Link (R-056).
+                    // Hidden: Option-click unlocks Agent Link.
                     .gesture(TapGesture().modifiers(.option).onEnded { AgentLinkModel.shared.toggleUnlock() })
                 LabeledContent("Data folder", value: "~/Library/Application Support/Kshan")
-                LabeledContent("Secrets", value: "macOS Keychain, service in.kshan.app")
+                LabeledContent("Secrets", value: "macOS Keychain, service io.github.manjunani.kshan")
                 HStack {
                     Button("Open-source licenses") { openDoc("THIRD_PARTY_NOTICES.md") }
                     Button("Privacy") { openDoc("privacy.md") }

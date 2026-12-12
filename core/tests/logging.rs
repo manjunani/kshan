@@ -1,4 +1,4 @@
-//! App log file (R-038).
+//! App log file.
 
 use camhub_core::applog::{app_log, install_panic_logging, log_error, log_path};
 

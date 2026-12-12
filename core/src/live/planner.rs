@@ -1,4 +1,4 @@
-//! Automatic bitrate plan (R-021) and mid-stream adaptation steps (R-022).
+//! Automatic bitrate plan and mid-stream adaptation steps.
 //! Pure functions: no I/O.
 
 use super::{Health, Platform};

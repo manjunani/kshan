@@ -1,4 +1,4 @@
-//! Confidence ladder (R-055): six practice levels; three passing takes at the current level
+//! Confidence ladder: six practice levels; three passing takes at the current level
 //! unlock the next. State lives in `data_dir()/coach.db`, table `ladder` (one row).
 
 use crate::coach::SpeechStats;

@@ -1,4 +1,4 @@
-//! Instagram Reels publishing (R-014, R-071), resumable upload flow through Facebook Login for
+//! Instagram Reels publishing, resumable upload flow through Facebook Login for
 //! Business (the resumable upload is only available to such apps). `<graph>` is graph.facebook.com.
 //!
 //! 0. GET `<graph>/<ver>/me/accounts?fields=name,instagram_business_account` -> IG user id

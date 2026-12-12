@@ -1,4 +1,4 @@
-//! R-049: live director cue rules and timings.
+//! live director cue rules and timings.
 
 use camhub_core::director::{Cue, CueKind, DirectorEngine};
 

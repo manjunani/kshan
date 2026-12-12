@@ -1,4 +1,4 @@
-//! Practice coach analysis and history (R-046, R-048).
+//! Practice coach analysis and history.
 //!
 //! `analyze_speech` turns timed words from the on-device transcriber into the take's numbers;
 //! takes are kept in `data_dir()/coach.db` (SQLite).
@@ -69,7 +69,7 @@ fn normalize(word: &str) -> String {
     word.chars().filter(|c| c.is_alphanumeric() || *c == '\'').collect::<String>().to_lowercase()
 }
 
-/// Words per minute, fillers, pauses (R-046).
+/// Words per minute, fillers, pauses.
 #[uniffi::export]
 pub fn analyze_speech(words: Vec<TimedWord>, total_duration_s: f64, eye_contact_ratio: Option<f64>) -> SpeechStats {
     // Tokens that are pure punctuation are not words.
@@ -145,7 +145,7 @@ fn open_db() -> Result<Connection> {
     Ok(conn)
 }
 
-/// Stores a take and returns its id (R-048).
+/// Stores a take and returns its id.
 #[uniffi::export]
 pub fn save_take(source_path: String, duration_s: f64, transcript: String, stats: SpeechStats) -> Result<i64> {
     let conn = open_db()?;
@@ -180,7 +180,7 @@ pub fn delete_take(id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Latest take compared with the first; None with fewer than two takes (R-048).
+/// Latest take compared with the first; None with fewer than two takes.
 #[uniffi::export]
 pub fn compare_takes() -> Result<Option<TakeComparison>> {
     let takes = list_takes()?;

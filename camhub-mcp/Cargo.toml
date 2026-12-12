@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
-description = "Kshan Agent Link: local MCP server over stdio (R-057)"
+description = "Kshan Agent Link: local MCP server over stdio"
 
 [[bin]]
 name = "kshan-mcp"
