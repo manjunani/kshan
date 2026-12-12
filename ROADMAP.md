@@ -22,6 +22,11 @@ What is planned for Kshan. Each item has a GitHub issue; comment there or open a
 
 ## Cameras
 
+The aim: one native Mac app for every action camera and drone. Camera and drone owners can help by
+testing and sharing sample files ([camera support request](https://github.com/manjunani/kshan/issues/new?template=camera_support.yml)).
+
+- Sony, Akaso, DJI Osmo Action and other action cameras: import, metadata and backup.
+- DJI drones: richer flight-log support (map, speed and altitude overlays).
 - Test and support other GoPro models (HERO 9, 10, 11, 13) with Open GoPro.
 - Imported clips (DJI, Insta360, any camera) work with Backup, Edit and publish, and Shot list.
 - GoPro control over Bluetooth, for recording without a USB cable.

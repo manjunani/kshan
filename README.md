@@ -8,11 +8,26 @@
 
 *Kshan* (Sanskrit: a moment). A free, open-source Mac app for the GoPro HERO12 Black that helps you
 shoot, keep, practise and share your moments, and lets your own AI agents see through the camera with
-your permission. It also imports footage from any camera, DJI drone flight logs and Insta360 files.
+your permission. It also imports footage from any camera, DJI drone flight logs and Insta360 files, and backs your clips
+up straight to the folder you choose: an external SSD, a NAS, a cloud-synced folder or S3-compatible storage.
 
 - [Download](https://github.com/manjunani/kshan/releases/latest) · Roadmap: [ROADMAP.md](ROADMAP.md) · Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Documentation: [docs/README.md](docs/README.md)
 - Agent Link: [docs/agent-link.md](docs/agent-link.md) · Privacy: [docs/privacy.md](docs/privacy.md)
+
+## Help wanted: camera and drone owners
+
+Kshan's goal is one fast, native Mac app (Rust core + SwiftUI) for **every** action camera and drone:
+GoPro, DJI, Insta360, Sony, Akaso and more. It is built and tested on a GoPro HERO12 Black today.
+
+If you own another camera or drone, you can help without writing code:
+
+- **Test it:** try Kshan with your camera and tell us what works and what doesn't
+  ([camera support request](https://github.com/manjunani/kshan/issues/new?template=camera_support.yml)).
+- **Share a sample:** a short clip, a flight log (SRT), or the camera's file listing helps add support.
+  Remove anything private first (location, faces, serial numbers).
+- **Write code:** pick an issue labelled [`cameras`](https://github.com/manjunani/kshan/labels/cameras)
+  or [`good first issue`](https://github.com/manjunani/kshan/labels/good%20first%20issue).
 
 ## What it does
 

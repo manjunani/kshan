@@ -8,6 +8,10 @@ action-camera owners. Please read the [code of conduct](CODE_OF_CONDUCT.md) firs
 - **Report a bug or ask for a feature:** open an issue with the templates
   ([new issue](https://github.com/manjunani/kshan/issues/new/choose)). Include your Mac model, macOS
   version, camera model and firmware, and the Kshan version (Settings → About).
+- **Add your camera or drone:** Kshan aims to support every action camera and drone. Open a
+  [camera support request](https://github.com/manjunani/kshan/issues/new?template=camera_support.yml)
+  with your model, firmware, how it connects (USB, Wi-Fi, SD card) and a small sample file if you can
+  share one. Strip location data, faces and serial numbers first.
 - **Test with your camera:** Kshan is developed against a GoPro HERO12 Black. Reports from other
   models (HERO10, 11, 13, MAX) and from DJI or Insta360 files are very welcome.
 - **Improve the docs or translations.**
