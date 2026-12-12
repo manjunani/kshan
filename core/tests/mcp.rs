@@ -1,15 +1,18 @@
 //! kshan-mcp over stdio against a fake camera. Offline only.
 //! Builds the kshan-mcp binary into the same target dir, then speaks JSON-RPC to it.
 
+mod support_mcp;
+
 use base64::Engine;
 use camhub_core::agentlink::{audit_log, decide_approval, pending_approvals, set_agent_link_settings, AgentLinkSettings};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
+use support_mcp::{mcp_binary, result_text, Server};
 
 fn fixture(n: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/fixtures/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -46,75 +49,6 @@ fn fake_camera() -> String {
         }
     });
     base
-}
-
-/// Builds kshan-mcp (a no-op when up to date) and returns its path in the target directory.
-fn mcp_binary() -> std::path::PathBuf {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-    let args = ["build", "-q", "-p", "camhub-mcp"];
-    let st = Command::new(cargo).args(&args).current_dir(&root).status().unwrap();
-    assert!(st.success(), "building kshan-mcp failed");
-    // `cargo build` puts binaries in <target>/debug, wherever the test binary itself lives
-    // (newer Cargo keeps test binaries under a separate build directory).
-    let target = std::env::var_os("CARGO_TARGET_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| root.join("target"));
-    let bin = target.join("debug").join("kshan-mcp");
-    assert!(bin.exists(), "kshan-mcp not found at {}", bin.display());
-    bin
-}
-
-struct Server {
-    child: Child,
-    stdin: ChildStdin,
-    rx: Receiver<Value>,
-    early: HashMap<i64, Value>,
-}
-
-impl Server {
-    fn send(&mut self, v: Value) {
-        writeln!(self.stdin, "{v}").unwrap();
-        self.stdin.flush().unwrap();
-    }
-
-    fn wait(&mut self, id: i64, within: Duration) -> Value {
-        if let Some(v) = self.early.remove(&id) {
-            return v;
-        }
-        let deadline = Instant::now() + within;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let v = self.rx.recv_timeout(left).unwrap_or_else(|_| panic!("no reply to id {id}"));
-            match v.get("id").and_then(|x| x.as_i64()) {
-                Some(i) if i == id => return v,
-                Some(i) => {
-                    self.early.insert(i, v);
-                }
-                None => {}
-            }
-        }
-    }
-
-    fn call(&mut self, id: i64, method: &str, params: Value) -> Value {
-        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        self.wait(id, Duration::from_secs(20))
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn result_text(v: &Value) -> String {
-    v["result"]["content"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|c| c.get("text").and_then(|t| t.as_str()))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 #[test]
@@ -158,7 +92,10 @@ fn mcp_server_tools_approvals_and_audit() {
     let list = s.call(3, "tools/list", json!({}));
     let mut names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     names.sort();
-    assert_eq!(names, ["camera_status", "latest_take_feedback", "list_clips", "record_clip", "snapshot"]);
+    assert_eq!(
+        names,
+        ["camera_status", "find_highlights", "latest_take_feedback", "list_clips", "propose_edit", "record_clip", "render_edit", "snapshot"]
+    );
 
     let st = s.call(4, "tools/call", json!({ "name": "camera_status", "arguments": {} }));
     assert!(st["result"].get("isError").is_none(), "{st}");

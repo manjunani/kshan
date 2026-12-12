@@ -215,7 +215,7 @@ pub fn require_videotoolbox(codec: &str) -> Result<()> {
 }
 
 /// Runs one VideoToolbox export into a temporary file that is renamed into place only on success.
-fn export_vt(
+pub(crate) fn export_vt(
     output: &Path,
     total_us: u64,
     sink: &dyn ProgressSink,

@@ -410,7 +410,7 @@ pub fn find_highlights_path(
 
 // ---- reels ----
 
-fn has_audio(path: &Path) -> bool {
+pub(crate) fn has_audio(path: &Path) -> bool {
     Command::new(ffprobe_path())
         .args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"])
         .arg(path)
