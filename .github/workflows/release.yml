@@ -49,7 +49,40 @@ jobs:
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=. --remap-path-prefix=/Users/runner=~
         run: scripts/build-app.sh
 
+      # Developer ID signing and notarization run only when the repository has these secrets:
+      # MACOS_CERT_P12 (base64 .p12), MACOS_CERT_PASSWORD, MACOS_SIGN_IDENTITY,
+      # NOTARY_KEY_P8 (base64 App Store Connect API key), NOTARY_KEY_ID, NOTARY_ISSUER_ID.
+      # Without them the build stays ad-hoc signed. See docs/building.md.
+      - name: Import the Developer ID certificate
+        id: signing
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        if: env.MACOS_CERT_P12 != ''
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"; KCPW="$(uuidgen)"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the app (Developer ID, hardened runtime)
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: scripts/sign-and-notarize.sh sign
+
       - name: Make the disk image
+        env:
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
           VERSION="${TAG#v}"
           mkdir -p dist/dmg
@@ -57,6 +90,11 @@ jobs:
           ln -s /Applications dist/dmg/Applications
           cp LICENSE dist/dmg/LICENSE.txt
           hdiutil create -volname "Kshan $VERSION" -srcfolder dist/dmg -ov -format UDZO "dist/Kshan-$VERSION.dmg"
+          if [ "${{ steps.signing.outputs.enabled }}" = "true" ]; then
+            echo "$NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8" scripts/sign-and-notarize.sh notarize "dist/Kshan-$VERSION.dmg"
+            rm -f "$RUNNER_TEMP/notary.p8"
+          fi
           (cd dist && shasum -a 256 "Kshan-$VERSION.dmg" > "Kshan-$VERSION.dmg.sha256")
           # LGPL: ship the exact ffmpeg source next to the binary.
           cp vendor/download/ffmpeg-*.tar.xz dist/

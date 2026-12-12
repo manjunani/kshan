@@ -162,3 +162,20 @@ release.
 The DMG is signed ad hoc and not notarized, so users must use "Open Anyway" on first launch (see
 [Getting started](getting-started.md#first-launch-open-anyway)). Developer ID signing and
 notarization are on the [roadmap](../ROADMAP.md).
+
+## Signing and notarization
+
+Release builds are ad-hoc signed unless the repository has these GitHub Actions secrets. With them,
+`.github/workflows/release.yml` signs every executable with a Developer ID (hardened runtime, entitlements
+in `app/Resources/Kshan.entitlements`), then notarizes and staples the DMG using
+`scripts/sign-and-notarize.sh`.
+
+| Secret | What it is |
+|---|---|
+| `MACOS_CERT_P12` | The Developer ID Application certificate and key, exported as .p12, base64-encoded |
+| `MACOS_CERT_PASSWORD` | The password used when exporting the .p12 |
+| `MACOS_SIGN_IDENTITY` | The certificate name, e.g. `Developer ID Application: Example (TEAMID1234)` |
+| `NOTARY_KEY_P8` | An App Store Connect API key (.p8), base64-encoded |
+| `NOTARY_KEY_ID` | That key's ID |
+| `NOTARY_ISSUER_ID` | The issuer ID shown on the App Store Connect API keys page |
+

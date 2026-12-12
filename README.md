@@ -8,7 +8,8 @@
 
 *Kshan* (Sanskrit: a moment). A free, open-source Mac app for the GoPro HERO12 Black that helps you
 shoot, keep, practise and share your moments, and lets your own AI agents see through the camera with
-your permission. It also imports footage from any camera, DJI drone flight logs and Insta360 files.
+your permission. It also imports footage from any camera, DJI drone flight logs and Insta360 files, and backs your clips
+up straight to the folder you choose: an external SSD, a NAS, a cloud-synced folder or S3-compatible storage.
 
 - [Download](https://github.com/manjunani/kshan/releases/latest) · Roadmap: [ROADMAP.md](ROADMAP.md) · Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Documentation: [docs/README.md](docs/README.md)
