@@ -4,9 +4,9 @@ import CamHubCore
 
 /// App settings. The live route shows the cloud relay as a disabled future option.
 struct SettingsView: View {
-    @ObservedObject private var agentLink = AgentLinkModel.shared
     @State private var settings: LiveSettings?
     @State private var error: String?
+    @State private var xServer = ""
 
     var body: some View {
         Form {
@@ -24,21 +24,17 @@ struct SettingsView: View {
             if let s = settings {
                 Section("Live: server URLs") {
                     LabeledContent("YouTube", value: s.youtubeServer)
-                    LabeledContent("X", value: s.xServer.isEmpty ? "Set in X Media Studio Producer" : s.xServer)
+                    HStack {
+                        TextField("X server URL", text: $xServer, prompt: Text("rtmps://… from X Media Studio Producer"))
+                        Button("Save") { saveXServer() }.disabled(xServer == s.xServer)
+                    }
                 }
             }
             AIKeySection()
             PublishAccountsSection()
             DownloadsSection()
-            if agentLink.unlocked {
-                AgentLinkSection()
-                Text("Option-click Core version again to hide this section.").font(.callout).foregroundStyle(.secondary)
-            }
             Section("About") {
                 LabeledContent("Core version", value: coreVersion())
-                    .contentShape(Rectangle())
-                    // Hidden: Option-click unlocks Agent Link.
-                    .gesture(TapGesture().modifiers(.option).onEnded { AgentLinkModel.shared.toggleUnlock() })
                 LabeledContent("Data folder", value: "~/Library/Application Support/Kshan")
                 LabeledContent("Secrets", value: "macOS Keychain, service io.github.manjunani.kshan")
                 HStack {
@@ -59,8 +55,16 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .textFieldStyle(.roundedBorder)
         .onAppear {
-            do { settings = try liveSettingsGet() } catch { self.error = friendlyError(error) }
+            do { settings = try liveSettingsGet(); xServer = settings?.xServer ?? "" } catch { self.error = friendlyError(error) }
         }
+    }
+
+    /// Saves the X live server URL (rtmp:// or rtmps://; the core validates it).
+    private func saveXServer() {
+        guard var s = settings else { return }
+        s.xServer = xServer.trimmingCharacters(in: .whitespaces)
+        do { try liveSettingsSet(settings: s); settings = try liveSettingsGet(); error = nil }
+        catch { self.error = friendlyError(error) }
     }
 }
 

@@ -3,8 +3,7 @@
 Agent Link lets your own AI agents use Kshan's camera, with you in control. `kshan-mcp` is a standard
 local MCP server (stdio), so any agent that speaks MCP can use it.
 
-- **Hidden and off by default.** Option-click the core version in Settings to show the section, then
-  turn the switch on. With the switch off every Agent Link action fails with "Agent Link is off".
+- **Off by default.** Open the **Agents** screen in the sidebar and turn on **Let my agents use Kshan**. With the switch off every Agent Link action fails with "Agent Link is off".
 - **Approval.** `snapshot` and `record_clip` wait for Approve or Deny in the app. No answer within
   60 seconds counts as a denial.
 - **Audit.** Every request is logged with time, caller, tool, decision and result size, and shown in
@@ -20,10 +19,23 @@ The app bundles the server at `Kshan.app/Contents/MacOS/kshan-mcp`. To build it 
 cargo build --release -p camhub-mcp
 ```
 
-Register it, for example in Claude Code (user scope, so it works in every project):
+The **Agents** screen shows ready-to-copy setup for each client, with the right path filled in.
+
+Claude Code (user scope, so it works in every project):
 
 ```sh
 claude mcp add kshan --scope user -- /Applications/Kshan.app/Contents/MacOS/kshan-mcp
+```
+
+Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`, then restart Claude)
+and Cursor (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "kshan": { "command": "/Applications/Kshan.app/Contents/MacOS/kshan-mcp" }
+  }
+}
 ```
 
 | Tool | Approval | Returns |

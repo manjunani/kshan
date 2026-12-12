@@ -9,6 +9,7 @@ enum Pane: String, CaseIterable, Identifiable {
     case backup = "Backup"
     case publish = "Publish"
     case live = "Live"
+    case agents = "Agents"
     case settings = "Settings"
     var id: String { rawValue }
     var icon: String {
@@ -21,6 +22,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .backup: return "externaldrive.badge.checkmark"
         case .publish: return "square.and.arrow.up"
         case .live: return "dot.radiowaves.left.and.right"
+        case .agents: return "sparkles"
         case .settings: return "gearshape"
         }
     }
@@ -49,6 +51,7 @@ struct ContentView: View {
                 case .backup: BackupView()
                 case .publish: PublishView()
                 case .live: LiveView()
+                case .agents: AgentsView()
                 case .settings: SettingsView()
                 }
                 Divider()

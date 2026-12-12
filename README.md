@@ -6,10 +6,11 @@
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-db61a2?logo=githubsponsors)](https://github.com/sponsors/manjunani)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/manjunathauppu)
 
-*Kshan* (Sanskrit: a moment). A free, open-source Mac app for the GoPro HERO12 Black that helps you
-shoot, keep, practise and share your moments, and lets your own AI agents see through the camera with
-your permission. It also imports footage from any camera, DJI drone flight logs and Insta360 files, and backs your clips
-up straight to the folder you choose: an external SSD, a NAS, a cloud-synced folder or S3-compatible storage.
+*Kshan* (Sanskrit: a moment). One free, open-source Mac app for your action cameras and drones: bring in
+footage from any camera, card or drone (GoPro, DJI, Insta360 and more), back it up straight to the folder you
+choose (an external SSD, a NAS, a cloud-synced folder or S3-compatible storage) with every copy verified,
+find highlights, export, and go live. GoPro cameras get full control over USB-C (live viewfinder, record,
+presets, heat forecast), and your own AI agents can use the camera with your permission.
 
 - [Download](https://github.com/manjunani/kshan/releases/latest) · Roadmap: [ROADMAP.md](ROADMAP.md) · Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Documentation: [docs/README.md](docs/README.md)
@@ -40,7 +41,8 @@ If you own another camera or drone, you can help without writing code:
 | **Backup** | Folder, NAS (SMB) and S3-compatible destinations, free-space check, SHA-256 verified copies |
 | **Publish** | Trim, 16:9 / 9:16 export, queue for YouTube, Instagram and X that survives restarts |
 | **Live** | Pick platforms per stream; automatic bitrate; per-platform health; relay option planned |
-| **Settings** | Accounts, AI key, downloads, and the hidden **Agent Link** (Option-click "Core version") |
+| **Agents** | Connect your own AI agent (Claude Code, Claude Desktop, Cursor, any MCP client) with copy-paste setup, approvals and an audit log |
+| **Settings** | Accounts, AI key, live server URLs, downloads |
 
 Privacy: transcripts, eye contact, clip labels and the Live director run on the Mac. Only a
 shot-list scene description goes to Claude, and only when you ask. Secrets live in the macOS

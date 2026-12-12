@@ -1,7 +1,7 @@
 # Contributing to Kshan
 
-Thanks for helping. Kshan is a free, open-source Mac app (Rust core + SwiftUI) for GoPro and other
-action-camera owners. Please read the [code of conduct](CODE_OF_CONDUCT.md) first.
+Thanks for helping. Kshan is a free, open-source Mac app (Rust core + SwiftUI) for action cameras and
+drones (GoPro, DJI, Insta360 and more). Please read the [code of conduct](CODE_OF_CONDUCT.md) first.
 
 ## Ways to help
 

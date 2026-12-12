@@ -196,8 +196,8 @@ Hover over **Retry** or **Cancel** on a failed job to see its error, or check th
 
 ## Agent Link requests fail
 
-- **"Agent Link is off"**: show the section (Option-click **Core version** in Settings → About), turn
-  on **Let my agents use Kshan** and click **Save settings**.
+- **"Agent Link is off"**: open the **Agents** screen in the sidebar and turn on **Let my agents use
+  Kshan**.
 - **"request expired"**: nobody pressed Approve within 60 seconds. Keep Kshan open; the prompt only
   appears in the app.
 - **Camera errors**: the same rules as [Camera not found](#camera-not-found) apply.
