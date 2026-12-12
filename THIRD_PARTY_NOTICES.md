@@ -15,7 +15,7 @@ programs; they are not linked into Kshan.
 - Source code: https://ffmpeg.org/releases/ (the matching release tarball); the build
   script is in the `scripts/` folder of the Kshan repository. A copy of the exact source
   used is available on request.
-- Configure flags: `FFmpeg 9.0.2, LGPL-2.1-or-later build for Kshan (R-073)
+- Configure flags: `FFmpeg 9.0.2, LGPL-2.1-or-later build for Kshan
 Built:   2026-11-29T03:28:37Z on macOS 27.0.1 arm64
 Source:  https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
 Source SHA-256: 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e

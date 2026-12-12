@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates THIRD_PARTY_NOTICES.md (R-074).
+"""Generates THIRD_PARTY_NOTICES.md.
 
 Lists every non-workspace package from `cargo metadata` (name, version, license, repository),
 then FFmpeg (LGPL build, bundled in Kshan.app) and a note on Apple system frameworks.
