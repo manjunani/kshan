@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in Kshan does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Plug in the camera
+        2. Open Library
+        3. ...
+  - type: input
+    id: kshan
+    attributes:
+      label: Kshan version
+      description: Settings → About → Core version.
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      placeholder: MacBook Air M2, macOS 15.2
+    validations:
+      required: true
+  - type: input
+    id: camera
+    attributes:
+      label: Camera model and firmware
+      placeholder: GoPro HERO12 Black, firmware 2.30
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages or logs
+      description: Remove anything private (tokens, file paths with your name, locations) before pasting.
+      render: text

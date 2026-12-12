@@ -1,0 +1,110 @@
+# Kshan
+
+[![CI](https://github.com/manjunani/kshan/actions/workflows/ci.yml/badge.svg)](https://github.com/manjunani/kshan/actions/workflows/ci.yml)
+[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-lightgrey.svg)
+[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-db61a2?logo=githubsponsors)](https://github.com/sponsors/manjunani)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/manjunathauppu)
+
+*Kshan* (Sanskrit: a moment). A free, open-source Mac app for the GoPro HERO12 Black that helps you
+shoot, keep, practise and share your moments, and lets your own AI agents see through the camera with
+your permission. It also imports footage from any camera, DJI drone flight logs and Insta360 files.
+
+- [Download](https://github.com/manjunani/kshan/releases/latest) · Roadmap: [ROADMAP.md](ROADMAP.md) · Changelog: [CHANGELOG.md](CHANGELOG.md)
+- Agent Link: [docs/agent-link.md](docs/agent-link.md) · Privacy: [docs/privacy.md](docs/privacy.md)
+
+## What it does
+
+| Screen | What you get |
+|---|---|
+| **Library** | Every clip on the camera with thumbnails, low-res preview, full-quality playback, backup badges, Select → Back up selected; with the camera unplugged, clips from your backups |
+| **Camera** | Live viewfinder, Record / Stop, preset picker, Sync clock, heat and battery forecast, overheat banner |
+| **Practice** | Camera-fear coach: record or pick a take; on-device transcript, pace, filler words, pauses, eye contact; confidence ladder (6 levels); Live director rehearsals with spoken cues |
+| **Shot list** | Claude plans the shots for a story; your clips are checked on this Mac; missing shots flagged; Arrange joins them in order |
+| **Backup** | Folder, NAS (SMB) and S3-compatible destinations, free-space check, SHA-256 verified copies |
+| **Publish** | Trim, 16:9 / 9:16 export, queue for YouTube, Instagram and X that survives restarts |
+| **Live** | Pick platforms per stream; automatic bitrate; per-platform health; relay option planned |
+| **Settings** | Accounts, AI key, downloads, and the hidden **Agent Link** (Option-click "Core version") |
+
+Privacy: transcripts, eye contact, clip labels and the Live director run on the Mac. Only a
+shot-list scene description goes to Claude, and only when you ask. Secrets live in the macOS
+Keychain (service `in.kshan.app`). Agent requests that use the camera or post anything ask you
+first and are logged.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `core/` | Rust library (`camhub_core`): camera, media, GPMF telemetry, backup, export, publishing, live, coach, director, forecast, shot list, ladder, Agent Link. Exported to Swift with UniFFI. |
+| `camhub-mcp/` | The `kshan-mcp` binary: Agent Link as a local MCP server (stdio). |
+| `uniffi-bindgen/` | Generates the Swift bindings from the compiled library. |
+| `app/` | SwiftUI app (Swift package). `Sources/CamHubCore/camhub_core.swift` is generated; do not edit. |
+| `scripts/build-core.sh` | Builds the Rust library, generates bindings, packages `build/CamHubCoreFFI.xcframework`. |
+| `scripts/build-app.sh` | Builds everything and assembles `build/Kshan.app` (ad-hoc signed). |
+
+Internal names (`camhub_core`, `CamHubCore`, `CAMHUB_*` test variables) keep the old working name.
+
+## Build and run
+
+Needs Rust (stable), Xcode 16 or later, and ffmpeg (`brew install ffmpeg`).
+
+```bash
+scripts/build-app.sh
+```
+
+```bash
+open build/Kshan.app
+```
+
+Rust tests: `cargo test -p camhub_core`. They run offline against recorded camera fixtures in
+`core/tests/fixtures/` and local mock servers; they never contact the real camera or platforms.
+
+## Camera connection
+
+Plug the GoPro in over USB-C with the camera on. On the camera, Preferences → Connections →
+USB Connection must be **GoPro Connect** (not MTP). The camera appears as a network interface
+(`172.2X.1YZ.55` on the Mac, camera at `.51:8080`). The first viewfinder start asks macOS to let
+ffmpeg accept incoming connections: allow it.
+
+## Accounts needed for publishing, live and AI
+
+| Service | Needed |
+|---|---|
+| YouTube | Google Cloud project with YouTube Data API v3 and an OAuth "Desktop app" client. Live: stream key from YouTube Studio. |
+| Instagram | Business or Creator account and a Meta app. Live: stream URL and key from Instagram Live Producer, pasted each session. |
+| X | Developer app with OAuth 2.0 (write access usually needs a paid tier). Live: RTMP URL and key from X Media Studio Producer. |
+| Claude | An Anthropic API key (Settings → AI), used only by Shot list planning. |
+| Your own AI agents (any MCP client) | See [docs/agent-link.md](docs/agent-link.md). |
+
+## Download
+
+Get the latest `Kshan-<version>.dmg` from [Releases](https://github.com/manjunani/kshan/releases/latest),
+open it and drag Kshan to Applications. Needs a Mac with Apple silicon and macOS 14 or later.
+
+The app is not notarized by Apple yet, so macOS blocks the first launch: open Kshan once, then go to
+System Settings → Privacy & Security and click **Open Anyway**. Or build it yourself from source (above).
+
+## Support Kshan
+
+Kshan is free and will stay free. If it saves you time, you can support its development:
+
+- [GitHub Sponsors](https://github.com/sponsors/manjunani)
+- [Buy Me a Coffee](https://buymeacoffee.com/manjunathauppu)
+
+Starring the repository, reporting bugs and telling other camera owners help just as much.
+
+## Community
+
+- Questions and ideas: [Discussions](https://github.com/manjunani/kshan/discussions) · Help: [SUPPORT.md](SUPPORT.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Security reports: [SECURITY.md](SECURITY.md) · Governance: [GOVERNANCE.md](GOVERNANCE.md)
+
+## Licence
+
+Kshan is free software under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)). Anyone
+who shares a copy or a modified version of Kshan must share it under the same licence, with its full
+source code. The bundled ffmpeg is an LGPL-2.1 build; third-party notices are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The name and icon: [TRADEMARKS.md](TRADEMARKS.md).
+
+Kshan is an independent project, not affiliated with or endorsed by GoPro, Inc. GoPro and HERO are
+trademarks of GoPro, Inc.

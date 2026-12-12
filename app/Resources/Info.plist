@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Kshan</string>
+  <key>CFBundleDisplayName</key><string>Kshan</string>
+  <key>CFBundleIdentifier</key><string>in.kshan.app</string>
+  <key>CFBundleExecutable</key><string>Kshan</string>
+  <key>CFBundleIconFile</key><string>Kshan</string>
+  <key>NSCameraUsageDescription</key><string>Kshan can use your Mac's camera or a USB webcam for practice takes and the Live director. Video stays on this Mac.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Kshan records your voice during rehearsal takes and listens for pace on this Mac only.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Kshan turns your practice takes into text on this Mac to count pace, pauses and filler words. Audio never leaves the Mac.</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <!-- The GoPro serves plain HTTP on the private USB network; the OAuth loopback is local too. -->
+    <key>NSAllowsLocalNetworking</key><true/>
+  </dict>
+  <key>NSLocalNetworkUsageDescription</key><string>Kshan talks to your GoPro over its USB network connection.</string>
+</dict>
+</plist>

@@ -1,0 +1,41 @@
+[package]
+name = "camhub_core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+name = "camhub_core"
+
+[dependencies]
+uniffi = "0.33"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls", "stream"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "io-util", "time", "sync", "fs"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+security-framework = "3"
+sha2 = "0.10"
+hex = "0.4"
+url = "2"
+base64 = "0.22"
+rand = "0.9"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+log = "0.4"
+# backup: free-space check (statvfs)
+libc = "0.2"
+# backup: S3-compatible storage
+rust-s3 = { version = "0.39", default-features = false, features = ["sync-rustls-tls"] }
+# backup: SMB mounting via NetFS (CFURL/CFString)
+core-foundation = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+# backup tests: in-process S3 server
+s3s = "0.14"
+s3s-fs = "0.14"
+hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
+hyper = { version = "1", features = ["server", "http1", "http2"] }

@@ -1,0 +1,16 @@
+[package]
+name = "camhub-mcp"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Kshan Agent Link: local MCP server over stdio (R-057)"
+
+[[bin]]
+name = "kshan-mcp"
+path = "src/main.rs"
+
+[dependencies]
+camhub_core = { path = "../core" }
+serde_json = "1"
+base64 = "0.22"

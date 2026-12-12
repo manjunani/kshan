@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["core", "uniffi-bindgen", "camhub-mcp"]
+
+[profile.release]
+lto = true

@@ -1,0 +1,73 @@
+name: Release
+
+# Builds Kshan.app on a clean GitHub runner and attaches Kshan-<version>.dmg to a GitHub Release.
+# Run it by pushing a tag such as v0.1.0, or by hand from the Actions tab (makes a draft release).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update (for example v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache the LGPL ffmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/ffmpeg-lgpl
+            vendor/download
+          key: ffmpeg-lgpl-${{ hashFiles('scripts/build-ffmpeg-lgpl.sh') }}
+
+      - name: Build the LGPL ffmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          brew install gnupg
+          scripts/build-ffmpeg-lgpl.sh
+
+      - name: Verify the ffmpeg build is LGPL
+        run: scripts/build-ffmpeg-lgpl.sh --verify
+
+      - name: Build Kshan.app
+        env:
+          # Keep build-machine paths out of the binaries.
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=. --remap-path-prefix=/Users/runner=~
+        run: scripts/build-app.sh
+
+      - name: Make the disk image
+        run: |
+          VERSION="${TAG#v}"
+          mkdir -p dist/dmg
+          cp -R build/Kshan.app dist/dmg/
+          ln -s /Applications dist/dmg/Applications
+          cp LICENSE dist/dmg/LICENSE.txt
+          hdiutil create -volname "Kshan $VERSION" -srcfolder dist/dmg -ov -format UDZO "dist/Kshan-$VERSION.dmg"
+          (cd dist && shasum -a 256 "Kshan-$VERSION.dmg" > "Kshan-$VERSION.dmg.sha256")
+          # LGPL: ship the exact ffmpeg source next to the binary.
+          cp vendor/download/ffmpeg-*.tar.xz dist/
+
+      - name: Publish to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${TAG#v}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            DRAFT=""; [ "${{ github.event_name }}" = "workflow_dispatch" ] && DRAFT="--draft"
+            gh release create "$TAG" $DRAFT --title "Kshan $VERSION" --notes-file .github/release-notes.md --target "$GITHUB_SHA"
+          fi
+          gh release upload "$TAG" dist/Kshan-*.dmg dist/Kshan-*.dmg.sha256 dist/ffmpeg-*.tar.xz --clobber

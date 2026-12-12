@@ -1,0 +1,11 @@
+target/
+app/.build/
+app/Generated/
+build/
+*.xcframework
+.DS_Store
+.claude/
+target-*/
+vendor/
+build/ffmpeg-lgpl/
+private/
