@@ -1,7 +1,7 @@
 # Kshan documentation
 
-Kshan is a free, open-source (GPL-3.0-or-later) Mac app for the GoPro HERO12 Black and footage from
-other action cameras and drones.
+Kshan is a free, open-source (GPL-3.0-or-later) Mac app for action cameras and drones: import, verified
+backups to any destination, highlights, export and live streaming. GoPro cameras also get full USB-C control.
 
 ## For users
 

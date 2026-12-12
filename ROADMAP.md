@@ -14,8 +14,6 @@ What is planned for Kshan. Each item has a GitHub issue; comment there or open a
 
 ## Bring your own agent
 
-- A visible "Connect your agent" screen (Agent Link is hidden behind Option-click today).
-- Copy-paste MCP setup for Claude Code, Claude Desktop, Cursor and other MCP clients.
 - More MCP tools: import, backup, export, highlights and trim, all behind the same approvals.
 - Agent editing studio: agents propose a non-destructive edit plan (trim, reorder, captions, 9:16
   reframe, speed, music bed); you approve before anything renders or posts.

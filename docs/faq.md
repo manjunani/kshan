@@ -75,7 +75,7 @@ It is Sanskrit for "a moment".
 ## Can my AI agent control the camera?
 
 Yes, with your permission, through Agent Link: a local MCP server that any MCP client can use. It is
-hidden and off by default, and anything that captures an image or records waits for you to approve
+off by default (turn it on in the **Agents** screen), and anything that captures an image or records waits for you to approve
 it in the app. See [Agent Link](agent-link.md).
 
 ## Where are my files?

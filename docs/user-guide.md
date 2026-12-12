@@ -286,15 +286,15 @@ camera connected.
 ## Agent Link
 
 Agent Link lets your own AI agents (any MCP client, such as Claude Code) use the camera through the
-local `kshan-mcp` server. It is hidden and off by default. Full details: [Agent Link](agent-link.md).
+local `kshan-mcp` server. It lives on the **Agents** screen in the sidebar and is off by default.
+Full details: [Agent Link](agent-link.md).
 
-- **Show the section:** in Settings → About, hold Option and click **Core version**. Option-click
-  again to hide it. It is never remembered between launches.
-- **Let my agents use Kshan:** the main switch. Click **Save settings** to apply. While it is off,
+- **Let my agents use Kshan:** the main switch, saved as soon as you flip it. While it is off,
   every agent request fails with "Agent Link is off".
+- **Setup:** copy-paste setup for Claude Code, Claude Desktop, Cursor and any other MCP client, with
+  the `kshan-mcp` path filled in.
 - **Audit log…:** every agent request with time, caller, tool, decision (auto, approved, denied,
   expired, off or error), result size and a note.
-- The section also shows the path of the `kshan-mcp` server to add to your agent.
 - **Approval banner:** when an agent asks for a snapshot or to record a clip, an orange banner
   ("<caller> wants to use <tool>") appears above every screen with **Deny** and **Approve**. With no
   answer in 60 seconds, the request expires and nothing runs. The caller name is reported by the

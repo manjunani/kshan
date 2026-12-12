@@ -2,12 +2,10 @@ import SwiftUI
 import AppKit
 import CamHubCore
 
-/// Hidden Agent Link: unlocked by Option-clicking the core version in Settings.
+/// Agent Link: lets the user's own AI agents use the camera through kshan-mcp (off by default).
 @MainActor
 final class AgentLinkModel: ObservableObject {
     static let shared = AgentLinkModel()
-    /// Shown only after an Option-click in this run of the app; never remembered.
-    @Published var unlocked = false
     @Published var settings: AgentLinkSettings?
     @Published var pending: [ApprovalRequest] = []
     @Published var audit: [AuditEntry] = []
@@ -22,12 +20,6 @@ final class AgentLinkModel: ObservableObject {
     }
 
     var enabled: Bool { settings?.enabled == true }
-
-    /// Option-click on the core version shows the section; another Option-click hides it again.
-    func toggleUnlock() {
-        unlocked.toggle()
-        UserDefaults.standard.removeObject(forKey: "agentLinkUnlocked")
-    }
 
     func save(_ s: AgentLinkSettings) {
         do { try setAgentLinkSettings(s: s); settings = try agentLinkSettings(); message = "Saved." }
@@ -70,33 +62,76 @@ struct ApprovalBanner: View {
     }
 }
 
-struct AgentLinkSection: View {
+/// The "Agents" screen: bring your own agent over MCP, with copy-paste setup for common clients.
+struct AgentsView: View {
     @ObservedObject var link = AgentLinkModel.shared
-    @State private var draft: AgentLinkSettings?
     @State private var showAudit = false
+    @State private var copied: String?
 
     var body: some View {
-        Section("Agent Link (hidden)") {
-            if let d = Binding($draft) {
-                Toggle("Let my agents use Kshan", isOn: d.enabled)
-                Text("Off by default. When on, your own agents (any MCP client, such as Claude Code) can read camera status, clips and practice feedback. Snapshots and recordings always ask you first, and everything is logged.")
+        Form {
+            Section("Connect your agent") {
+                Toggle("Let my agents use Kshan", isOn: Binding(
+                    get: { link.enabled },
+                    set: { on in link.save(AgentLinkSettings(enabled: on)) }))
+                Text("Off by default. When on, any MCP client you run on this Mac (Claude Code, Claude Desktop, Cursor and others) can read camera status, clips and practice feedback. Snapshots and recordings always ask you first, and every request is logged.")
                     .font(.callout).foregroundStyle(.secondary)
-                HStack {
-                    Button("Save settings") { if let s = draft { link.save(s) } }.buttonStyle(.borderedProminent)
-                    Spacer()
-                    Button("Audit log…") { link.loadAudit(); showAudit = true }
+                LabeledContent("MCP server") {
+                    Text(Self.mcpPath).font(.callout.monospaced()).textSelection(.enabled)
                 }
-                Text("Your agent: add the MCP server `\(mcpPath)` (see docs/agent-link.md).")
-                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                if let m = link.message { Text(m).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+            }
+            Section("Setup") {
+                ForEach(Self.clients, id: \.name) { c in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(c.name).bold()
+                            Spacer()
+                            Button(copied == c.name ? "Copied" : "Copy") { copy(c) }
+                        }
+                        Text(c.hint).font(.callout).foregroundStyle(.secondary)
+                        Text(c.text).font(.callout.monospaced()).textSelection(.enabled)
+                            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            Section("Activity") {
+                Text(link.pending.isEmpty ? "No requests waiting." : "\(link.pending.count) request(s) waiting for your approval (see the banner above).")
+                    .foregroundStyle(.secondary)
+                Button("Audit log…") { link.loadAudit(); showAudit = true }
+                if let m = link.message { Text(m).font(.callout).foregroundStyle(.secondary) }
             }
         }
-        .onAppear { draft = link.settings ?? (try? agentLinkSettings()) }
+        .formStyle(.grouped)
         .sheet(isPresented: $showAudit) { AuditSheet() }
     }
 
-    private var mcpPath: String {
+    struct Client { let name: String; let hint: String; let text: String }
+
+    static var mcpPath: String {
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/kshan-mcp").path
+    }
+
+    static var jsonConfig: String {
+        "{\n  \"mcpServers\": {\n    \"kshan\": { \"command\": \"\(mcpPath)\" }\n  }\n}"
+    }
+
+    static var clients: [Client] {
+        [
+            Client(name: "Claude Code", hint: "Run in Terminal (adds Kshan for all your projects):",
+                   text: "claude mcp add kshan --scope user -- \"\(mcpPath)\""),
+            Client(name: "Claude Desktop", hint: "Add to ~/Library/Application Support/Claude/claude_desktop_config.json, then restart Claude:",
+                   text: jsonConfig),
+            Client(name: "Cursor", hint: "Add to ~/.cursor/mcp.json:", text: jsonConfig),
+            Client(name: "Other MCP clients", hint: "Start this command as a stdio MCP server:", text: mcpPath),
+        ]
+    }
+
+    private func copy(_ c: Client) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(c.text, forType: .string)
+        copied = c.name
     }
 }
 
