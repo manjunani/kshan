@@ -3,7 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.2] - 2026-12-13
+
+### Docs
+- README opens with a 26-second tour recorded with a GoPro HERO12 connected, plus screenshots of
+  Library, Agents, Backup and Settings (clip previews blurred).
 
 ### Added
 - Help tips: a small **?** next to every remaining technical term opens a short, plain-English
