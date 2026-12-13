@@ -10,7 +10,7 @@ struct DownloadsSection: View {
 
     var body: some View {
         Section("Downloads") {
-            LabeledContent("Downloaded originals", value: "\(files) files · \(bytes.megabytes)")
+            LabeledContent("Full-quality copies on this Mac", value: "\(files) files · \(bytes.megabytes)")
             HStack {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Paths.downloads]) }
                 Spacer()
@@ -22,7 +22,7 @@ struct DownloadsSection: View {
         .confirmationDialog("Move \(files) downloaded files (\(bytes.megabytes)) to the Trash?", isPresented: $confirm) {
             Button("Move to Trash", role: .destructive) { clear() }
         } message: {
-            Text("The originals stay on the camera and in your backups. Empty the Trash to free the space.")
+            Text("The clips stay on the camera and in your backups. Empty the Trash to free the space.")
         }
     }
 

@@ -9,27 +9,27 @@ extension PublishPlatform {
         switch self {
         case .youTube:
             return [
-                "Create a Google Cloud project (or pick one).",
-                "Enable YouTube Data API v3 for the project.",
-                "Set up the OAuth consent screen: External, add yourself as a test user.",
-                "Create an OAuth client ID of type Desktop app.",
-                "Paste the Client ID and Client secret below, click Save, then Sign in.",
+                "Create a Google Cloud project, or pick one you already have. A project is a free container for your settings.",
+                "Turn on (enable) YouTube Data API v3 for the project. This lets apps upload to YouTube.",
+                "Set up the OAuth consent screen (the \"Sign in with Google\" page). Choose External and add yourself as a test user.",
+                "Create an OAuth client ID and choose the type Desktop app.",
+                "Paste the Client ID and Client secret below, click Save, then click Sign in.",
             ]
         case .instagram:
             return [
-                "Switch your Instagram account to Business or Creator and link it to a Facebook Page.",
-                "Create an app in Meta for Developers with Facebook Login for Business and Instagram.",
-                "In Facebook Login for Business settings, add the callback URL below as a Valid OAuth Redirect URI.",
-                "Copy the App ID (Client ID) and App secret from App settings > Basic.",
-                "Paste both below, click Save, then Sign in and pick the linked Page.",
+                "Switch your Instagram account to a Business or Creator account and link it to a Facebook Page.",
+                "Create an app in Meta for Developers. Add the Facebook Login for Business and Instagram products.",
+                "In Facebook Login for Business settings, paste the sign-in return address below into Valid OAuth Redirect URIs.",
+                "Copy the App ID (your Client ID) and the App secret from App settings > Basic.",
+                "Paste both below, click Save, then click Sign in and pick the linked Page.",
             ]
         case .x:
             return [
                 "Create a project and an app in the X Developer Portal.",
-                "In User authentication settings, turn on OAuth 2.0 with Read and write.",
-                "Add the callback URL below as the Callback URI exactly as shown.",
-                "Copy the OAuth 2.0 Client ID (and Client Secret for a Web App).",
-                "Paste them below, click Save, then Sign in.",
+                "In User authentication settings, turn on OAuth 2.0 and choose Read and write.",
+                "Paste the sign-in return address below into Callback URI, exactly as shown.",
+                "Copy the OAuth 2.0 Client ID. For a Web App, copy the Client Secret too.",
+                "Paste them below, click Save, then click Sign in.",
             ]
         }
     }
@@ -37,9 +37,9 @@ extension PublishPlatform {
     /// A caveat the user must know before starting.
     var setupNote: String {
         switch self {
-        case .youTube: return "Desktop app clients accept the local callback on any port, so YouTube needs no redirect URL."
+        case .youTube: return "YouTube needs no sign-in return address: the Desktop app type accepts any port on this Mac."
         case .instagram: return "Needs an Instagram Business or Creator account linked to a Facebook Page."
-        case .x: return "Posting video through the X API needs a paid API plan."
+        case .x: return "X charges for posting video from apps: you need a paid X API plan."
         }
     }
 
@@ -122,13 +122,20 @@ struct PlatformSetupGuide: View {
                 }
                 .font(.callout)
             }
+            HStack(spacing: 12) {
+                Text("Words you will see:").foregroundStyle(.secondary)
+                TermLabel("OAuth", term: .oauth)
+                TermLabel("API", term: .api)
+                TermLabel("Client ID", term: .clientID)
+            }
+            .font(.callout)
             HStack {
                 ForEach(platform.consoleLinks, id: \.0) { label, url in
                     Button("Open \(label)") { NSWorkspace.shared.open(url) }.controlSize(.small)
                 }
             }
             if platform.needsRegisteredCallback {
-                Text("Callback URL to register:").font(.callout)
+                TermLabel("Sign-in return address to add:", term: .callbackURL).font(.callout)
                 CallbackURLRow(url: callbackURL)
             }
         }
@@ -143,20 +150,20 @@ struct CallbackPortRow: View {
     @State private var status: String?
 
     var body: some View {
-        LabeledContent("Callback port") {
+        LabeledContent {
             HStack(spacing: 8) {
-                TextField("Callback port", text: $portText)
+                TextField("Return address port", text: $portText)
                     .labelsHidden()
                     .multilineTextAlignment(.trailing)
                     .frame(width: 80)
                 Button("Save") { save() }.disabled(UInt16(portText) == nil)
             }
-        }
+        } label: { TermLabel("Return address port", term: .callbackPort) }
         .onAppear { load() }
-        LabeledContent("Callback URL") {
+        LabeledContent {
             CallbackURLRow(url: callbackURL)
-        }
-        Text("Change the port only if another app uses it. Then register the new callback URL in your X and Meta apps.")
+        } label: { TermLabel("Sign-in return address", term: .callbackURL) }
+        Text("Change the port only if another app already uses it. Then add the new return address to your X and Meta developer apps.")
             .font(.caption).foregroundStyle(.secondary)
         if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
     }

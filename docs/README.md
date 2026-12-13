@@ -10,6 +10,7 @@ backups to any destination, highlights, export and live streaming. GoPro cameras
 - [Accounts setup](accounts-setup.md): YouTube, Instagram, X, live stream keys, the Anthropic API key, NAS and S3 storage.
 - [Troubleshooting](troubleshooting.md): common problems, where the logs are, and how to file a good bug report.
 - [FAQ](faq.md): general questions about cost, cameras, privacy and the project.
+- [Glossary](glossary.md): every technical word in the app and these docs, explained in plain English.
 - [Privacy](privacy.md): what stays on your Mac, what can leave it, and how to delete your data.
 - [Agent Link](agent-link.md): let your own AI agents (any MCP client) use the camera, with your approval.
 

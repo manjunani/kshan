@@ -51,7 +51,8 @@ System Settings → Privacy & Security.
 2. Turn the camera on.
 3. Plug the camera into the Mac with a data USB-C cable.
 4. Open Kshan. Within a few seconds the status bar at the bottom shows a green dot,
-   "HERO12 Black connected" (or your model name), the firmware version, battery and free SD space.
+   "HERO12 Black connected" (or your model name), the camera software (firmware) version, battery and
+   free space on the camera's memory card.
 
 Kshan checks for the camera every 5 seconds. If it does not appear, click the reconnect button
 (circular arrow) at the right of the status bar, or see [Troubleshooting](troubleshooting.md#camera-not-found).
@@ -89,7 +90,7 @@ NAS (SMB) shares and S3-compatible storage are covered in [Accounts setup](accou
 | App data: settings, backup index, practice takes, shot lists, publish queue, Agent Link log | `~/Library/Application Support/Kshan` |
 | Full-quality clips you download or play, and practice recordings | `~/Library/Application Support/Kshan/downloads` |
 | Log file | `~/Library/Logs/Kshan/kshan.log` |
-| Passwords, API keys, sign-in tokens, stream keys | macOS Keychain (the service name is shown in Settings → About → Secrets) |
+| Passwords, API keys, sign-in tokens, stream keys | macOS Keychain, the Mac's built-in password store (the service name is shown in Settings → About → Passwords and keys) |
 | Backups | Only the destinations you add |
 | Exports and reels | Wherever you save them |
 
@@ -102,3 +103,4 @@ To remove everything Kshan stores, follow "Deleting your data" in [Privacy](priv
 
 - Learn every screen in the [User guide](user-guide.md).
 - Set up YouTube, Instagram, X or cloud storage in [Accounts setup](accounts-setup.md).
+- Look up any unfamiliar word in the [Glossary](glossary.md).

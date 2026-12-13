@@ -74,7 +74,7 @@ struct ImportView: View {
                     }.tag(s.id)
                 }
                 .frame(minHeight: 120, maxHeight: 220)
-                .overlay { if model.sources.isEmpty { ContentUnavailableView("No folders yet", systemImage: "externaldrive.badge.plus") } }
+                .overlay { if model.sources.isEmpty { ContentUnavailableView("No folders yet", systemImage: "externaldrive.badge.plus", description: Text("Click Add folder or card to choose a memory card, USB drive or folder.")) } }
                 if let b = model.busy { ProgressView(b).controlSize(.small) }
                 if let m = model.message { Text(m).foregroundStyle(.red).textSelection(.enabled) }
                 ScrollView {
@@ -118,7 +118,7 @@ struct ImportTile: View {
             Text(clip.name).font(.caption.monospaced()).lineLimit(1)
             HStack {
                 Text(clip.sourceLabel).font(.caption).padding(.horizontal, 5).background(.quaternary, in: Capsule())
-                if clip.flightLog != nil { Image(systemName: "location.fill").font(.caption).help("Flight log") }
+                if clip.flightLog != nil { Image(systemName: "location.fill").font(.caption).help("Has a drone flight log: height, speed and position") }
                 Spacer()
                 Text(clip.sizeBytes.megabytes).font(.caption).foregroundStyle(.secondary)
             }
@@ -153,10 +153,11 @@ struct ImportedClipDetail: View {
                     if let f = clip.fps { Text(String(format: "%.0f fps", f)) }
                     if let d = clip.durationS { Text(String(format: "%.0f s", d)) }
                     Text(clip.sizeBytes.megabytes)
+                    if clip.width != nil || clip.fps != nil { HelpTip(term: .resolution) }
                 }.foregroundStyle(.secondary)
                 if let note = clip.note { Text(note).foregroundStyle(.orange) }
                 if !flight.isEmpty {
-                    GroupBox("Flight log") {
+                    GroupBox {
                         let maxAlt = flight.map(\.altM).max() ?? 0
                         let maxSpeed = flight.compactMap(\.speedMps).max() ?? 0
                         HStack(spacing: 18) {
@@ -164,12 +165,14 @@ struct ImportedClipDetail: View {
                             Label(String(format: "Top speed %.1f m/s (%.0f km/h)", maxSpeed, maxSpeed * 3.6), systemImage: "speedometer")
                             Label("\(flight.count) s logged", systemImage: "location")
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    } label: { TermLabel("Flight log", term: .flightLog) }
                 }
                 if clip.note == nil && clip.kind == .video {
                     HStack {
                         Button("Find highlights") { Task { await find() } }.buttonStyle(.borderedProminent).disabled(busy != nil)
+                        HelpTip(term: .highlights)
                         Button("Make reel from picked (\(picked.count))") { Task { await reel() } }.disabled(picked.isEmpty || busy != nil)
+                        HelpTip(term: .reel)
                         Spacer()
                         Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: clip.path)]) }
                     }
@@ -182,7 +185,7 @@ struct ImportedClipDetail: View {
                         Text(String(format: "%.1f–%.1f s", h.startS, h.endS)).monospacedDigit()
                         Text(h.reason.capitalized).foregroundStyle(.secondary)
                         Spacer()
-                        Text(String(format: "%.0f%%", h.score * 100)).monospacedDigit()
+                        Text(String(format: "%.0f%%", h.score * 100)).monospacedDigit().help("How strong this moment looks, out of 100")
                         Button("Play") { player?.seek(to: CMTime(seconds: h.startS, preferredTimescale: 600)); player?.play() }
                     }
                 }

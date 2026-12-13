@@ -13,7 +13,7 @@ find highlights, export, and go live. GoPro cameras get full control over USB-C 
 presets, heat forecast), and your own AI agents can use the camera with your permission.
 
 - [Download](https://github.com/manjunani/kshan/releases/latest) · Roadmap: [ROADMAP.md](ROADMAP.md) · Changelog: [CHANGELOG.md](CHANGELOG.md)
-- Documentation: [docs/README.md](docs/README.md)
+- Documentation: [docs/README.md](docs/README.md) · plain-English [glossary](docs/glossary.md)
 - Agent Link: [docs/agent-link.md](docs/agent-link.md) · Privacy: [docs/privacy.md](docs/privacy.md)
 
 ![A 26-second tour of Kshan with a GoPro HERO12 connected: Library, Camera, Agents, Backup, Publish and Settings](docs/images/tour.gif)
@@ -47,10 +47,10 @@ If you own another camera or drone, you can help without writing code:
 | Screen | What you get |
 |---|---|
 | **Library** | Every clip on the camera with thumbnails, low-res preview, full-quality playback, backup badges, Select → Back up selected; with the camera unplugged, clips from your backups |
-| **Camera** | Live viewfinder, Record / Stop, preset picker, Sync clock, heat and battery forecast, overheat banner |
+| **Camera** | Live viewfinder, Record / Stop, shooting mode (preset) picker, Set camera clock, heat and battery forecast, overheat banner |
 | **Practice** | Camera-fear coach: record or pick a take; on-device transcript, pace, filler words, pauses, eye contact; confidence ladder (6 levels); Live director rehearsals with spoken cues |
 | **Shot list** | Claude plans the shots for a story; your clips are checked on this Mac; missing shots flagged; Arrange joins them in order |
-| **Backup** | Folder, NAS (SMB) and S3-compatible destinations, free-space check, SHA-256 verified copies |
+| **Backup** | Folder or drive, network drive (NAS) and cloud storage (S3) destinations, free-space check, SHA-256 verified copies |
 | **Publish** | Trim, 16:9 / 9:16 export, queue for YouTube, Instagram and X that survives restarts |
 | **Live** | Pick platforms per stream; automatic bitrate; per-platform health; relay option planned |
 | **Agents** | Connect your own AI agent (Claude Code, Claude Desktop, Cursor, any MCP client) with copy-paste setup, approvals and an audit log |
@@ -103,7 +103,7 @@ ffmpeg accept incoming connections: allow it.
 | YouTube | Google Cloud project with YouTube Data API v3 and an OAuth "Desktop app" client. Live: stream key from YouTube Studio. |
 | Instagram | Business or Creator account and a Meta app. Live: stream URL and key from Instagram Live Producer, pasted each session. |
 | X | Developer app with OAuth 2.0 (write access usually needs a paid tier). Live: RTMP URL and key from X Media Studio Producer. |
-| Claude | An Anthropic API key (Settings → AI), used only by Shot list planning. |
+| Claude | A Claude key (Anthropic API key, Settings → AI shot planning), used only by Shot list planning. |
 | Your own AI agents (any MCP client) | See [docs/agent-link.md](docs/agent-link.md). |
 
 ## Download

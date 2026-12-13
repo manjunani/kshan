@@ -59,7 +59,7 @@ struct ApprovalBanner: View {
             HStack(spacing: 12) {
                 Image(systemName: "hand.raised.fill").font(.title2).foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(r.caller) wants to use \(r.tool)").bold()
+                    Text("\(r.caller) wants to \(friendlyToolAction(r.tool))").bold()
                     Text(r.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
@@ -81,21 +81,26 @@ struct AgentsView: View {
 
     var body: some View {
         Form {
-            Section("Connect your agent") {
+            Section {
                 Toggle("Let my agents use Kshan", isOn: Binding(
                     get: { link.enabled },
                     set: { on in link.save(AgentLinkSettings(enabled: on)) }))
-                Text("Off by default. When on, any MCP client you run on this Mac (Claude Code, Claude Desktop, Cursor and others) can read camera status, clips and practice feedback, find highlights and propose edits. Several agents can share one video job. Snapshots, recordings, rendering an edit and uploading to YouTube always ask you first, and every request is logged.")
+                Text("Off by default. Turn it on to let AI apps on this Mac, such as Claude Desktop, Claude Code or Cursor, work with Kshan. They can read camera status, clips and practice results, find highlights and suggest edits. Several agents can work on one video together.")
                     .font(.callout).foregroundStyle(.secondary)
-                LabeledContent("MCP server") {
+                Text("Taking a snapshot, recording, saving an edited video and uploading to YouTube always ask you first. Every request is logged.")
+                    .font(.callout).foregroundStyle(.secondary)
+                LabeledContent {
                     Text(Self.mcpPath).font(.callout.monospaced()).textSelection(.enabled)
-                }
+                } label: { TermLabel("Connection for AI apps (MCP)", term: .mcp) }
+            } header: {
+                TermLabel("Connect your AI agent", term: .agent)
             }
-            Section("Setup") {
+            Section("Set up an AI app") {
                 ForEach(Self.clients, id: \.name) { c in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(c.name).bold()
+                            if let t = c.term { HelpTip(term: t) }
                             Spacer()
                             Button(copied == c.name ? "Copied" : "Copy") { copy(c) }
                         }
@@ -108,14 +113,19 @@ struct AgentsView: View {
                 }
             }
             if !link.jobs.isEmpty {
-                Section("Video jobs") {
+                Section {
                     ForEach(link.jobs, id: \.id) { job in VideoJobRow(job: job) }
+                } header: {
+                    TermLabel("Video jobs", term: .videoJob)
                 }
             }
             Section("Activity") {
                 Text(link.pending.isEmpty ? "No requests waiting." : "\(link.pending.count) request(s) waiting for your approval (see the banner above).")
                     .foregroundStyle(.secondary)
-                Button("Audit log…") { link.loadAudit(); showAudit = true }
+                HStack(spacing: 4) {
+                    Button("Request history (audit log)…") { link.loadAudit(); showAudit = true }
+                    HelpTip(term: .auditLog)
+                }
                 ForEach(link.renderedEdits.prefix(5), id: \.self) { path in
                     HStack {
                         Label((path as NSString).lastPathComponent, systemImage: "film")
@@ -131,7 +141,7 @@ struct AgentsView: View {
         .sheet(isPresented: $showAudit) { AuditSheet() }
     }
 
-    struct Client { let name: String; let hint: String; let text: String }
+    struct Client { let name: String; let hint: String; let text: String; var term: GlossaryTerm? = nil }
 
     static var mcpPath: String {
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/kshan-mcp").path
@@ -143,12 +153,12 @@ struct AgentsView: View {
 
     static var clients: [Client] {
         [
-            Client(name: "Claude Code", hint: "Run in Terminal (adds Kshan for all your projects):",
-                   text: "claude mcp add kshan --scope user -- \"\(mcpPath)\""),
-            Client(name: "Claude Desktop", hint: "Add to ~/Library/Application Support/Claude/claude_desktop_config.json, then restart Claude:",
+            Client(name: "Claude Code", hint: "Copy this, paste it into the Terminal app and press Return. It adds Kshan for all your projects:",
+                   text: "claude mcp add kshan --scope user -- \"\(mcpPath)\"", term: .terminal),
+            Client(name: "Claude Desktop", hint: "Paste this into Claude Desktop's settings file, then restart Claude. The file is ~/Library/Application Support/Claude/claude_desktop_config.json:",
                    text: jsonConfig),
-            Client(name: "Cursor", hint: "Add to ~/.cursor/mcp.json:", text: jsonConfig),
-            Client(name: "Other MCP clients", hint: "Start this command as a stdio MCP server:", text: mcpPath),
+            Client(name: "Cursor", hint: "Paste this into Cursor's settings file, ~/.cursor/mcp.json:", text: jsonConfig),
+            Client(name: "Other AI apps (MCP)", hint: "In the app's MCP settings, add this as a command (stdio) server:", text: mcpPath, term: .mcp),
         ]
     }
 
@@ -171,7 +181,7 @@ struct VideoJobRow: View {
                     Label {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(t.role.capitalized).font(.caption.bold())
-                            Text(t.agent.map { "\(t.status) · \($0)" } ?? t.status).font(.caption2).foregroundStyle(.secondary)
+                            Text(t.agent.map { "\(Self.statusText(t.status)) · \($0)" } ?? Self.statusText(t.status)).font(.caption2).foregroundStyle(.secondary)
                         }
                     } icon: {
                         Image(systemName: Self.icon(t.status)).foregroundStyle(Self.color(t.status))
@@ -200,6 +210,17 @@ struct VideoJobRow: View {
         .padding(.vertical, 4)
     }
 
+    /// Plain words for a role's status from the core.
+    static func statusText(_ status: String) -> String {
+        switch status {
+        case "open": return "waiting"
+        case "claimed": return "working"
+        case "done": return "done"
+        case "stale": return "stalled"
+        default: return status
+        }
+    }
+
     static func icon(_ status: String) -> String {
         switch status {
         case "done": return "checkmark.circle.fill"
@@ -224,15 +245,15 @@ struct AuditSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading) {
-            HStack { Text("Agent Link audit log").font(.title2.bold()); Spacer(); Button("Close") { dismiss() } }
+            HStack { Text("Agent request history").font(.title2.bold()); HelpTip(term: .auditLog); Spacer(); Button("Close") { dismiss() } }
             Table(link.audit) {
                 TableColumn("Time") { Text(Date(timeIntervalSince1970: TimeInterval($0.at)).formatted(date: .abbreviated, time: .standard)) }.width(170)
-                TableColumn("Caller") { Text($0.caller) }.width(120)
-                TableColumn("Tool") { Text($0.tool) }.width(140)
+                TableColumn("AI app") { Text($0.caller) }.width(120)
+                TableColumn("Action") { Text($0.tool) }.width(140)
                 TableColumn("Decision") { e in
                     Text(e.decision).foregroundStyle(e.decision == "denied" || e.decision == "expired" ? .orange : .primary)
                 }.width(90)
-                TableColumn("Bytes") { Text("\($0.resultBytes)") }.width(70)
+                TableColumn("Data (bytes)") { Text("\($0.resultBytes)") }.width(90)
                 TableColumn("Note") { Text($0.note).lineLimit(1) }
             }
             .overlay { if link.audit.isEmpty { ContentUnavailableView("No agent requests yet", systemImage: "list.bullet.clipboard") } }
@@ -242,3 +263,14 @@ struct AuditSheet: View {
 }
 
 extension AuditEntry: Identifiable {}
+
+/// Plain words for the Agent Link tools that need approval; other tool names pass through.
+func friendlyToolAction(_ tool: String) -> String {
+    switch tool {
+    case "snapshot": return "take a snapshot from the camera"
+    case "record_clip": return "record a clip"
+    case "render_edit": return "save an edited video"
+    case "publish_video": return "upload a video to YouTube"
+    default: return "use \(tool)"
+    }
+}

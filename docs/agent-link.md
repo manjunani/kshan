@@ -7,7 +7,7 @@ local MCP server (stdio), so any agent that speaks MCP can use it.
 - **Approval.** `snapshot`, `record_clip`, `render_edit` and `publish_video` wait for Approve or Deny
   in the app. No answer within 60 seconds counts as a denial. Nothing is ever posted without a tap.
 - **Audit.** Every request is logged with time, caller, tool, decision and result size, and shown in
-  the app.
+  the app (Agents screen → **Request history (audit log)…**).
 - **Storage.** Settings, pending approvals and the audit log are in
   `~/Library/Application Support/Kshan/agentlink.db`.
 

@@ -22,13 +22,13 @@ struct LibraryView: View {
                 } else if !model.isConnected && model.media.isEmpty {
                     ContentUnavailableView("No camera connected",
                         systemImage: "camera",
-                        description: Text("Plug in the GoPro over USB and turn it on. Backed-up clips stay available in their backup folders."))
+                        description: Text("Connect the GoPro with a USB cable and turn it on. Clips you backed up still open from their backup folders."))
                 } else {
                     ScrollView {
                         if let err = model.mediaError {
                             Text(err).foregroundStyle(.red).padding()
                         }
-                        Text("\(model.media.count) items on the SD card")
+                        TermLabel("\(model.media.count) items on the camera's memory card", term: .sdCard)
                             .font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
                         if backupRunning { ProgressView(backupStatus ?? "Backing up…", value: backupProgress).padding(.horizontal) }
                         else if let b = backupStatus { Text(b).foregroundStyle(.secondary).textSelection(.enabled).padding(.horizontal) }
@@ -136,7 +136,7 @@ struct OfflineDetail: View {
                 else if let img = NSImage(contentsOfFile: backup.localFile) { Image(nsImage: img).resizable().scaledToFit() }
             }.frame(minHeight: 260)
             Text(URL(fileURLWithPath: backup.localFile).lastPathComponent).font(.title3.monospaced())
-            Text("From \(backup.destinationName) · verified \(Date(timeIntervalSince1970: TimeInterval(backup.verifiedAt)).formatted(date: .abbreviated, time: .shortened))").foregroundStyle(.secondary)
+            Text("From \(backup.destinationName) · copy checked \(Date(timeIntervalSince1970: TimeInterval(backup.verifiedAt)).formatted(date: .abbreviated, time: .shortened))").foregroundStyle(.secondary)
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: backup.localFile)]) }
             Spacer()
         }
@@ -226,7 +226,10 @@ struct MediaDetailView: View {
             HStack {
                 Text(item.name).font(.title3.monospaced())
                 if playingFull { Text("Full quality").font(.caption).padding(4).background(.green.opacity(0.2), in: Capsule()) }
-                else if player != nil { Text("Preview (LRV)").font(.caption).padding(4).background(.yellow.opacity(0.2), in: Capsule()) }
+                else if player != nil {
+                    Text("Quick preview").font(.caption).padding(4).background(.yellow.opacity(0.2), in: Capsule())
+                    HelpTip(term: .quickPreview)
+                }
                 Spacer()
             }
             if let d = details {
@@ -235,6 +238,7 @@ struct MediaDetailView: View {
                     if let fps = d.fps { Text(String(format: "%.0f fps", fps)) }
                     if let dur = d.durationS { Text("\(dur / 60)m \(dur % 60)s") }
                     Text(item.sizeBytes.megabytes)
+                    if d.width != nil || d.fps != nil { HelpTip(term: .resolution) }
                 }
                 .foregroundStyle(.secondary)
             }
@@ -249,7 +253,7 @@ struct MediaDetailView: View {
                 if item.kind == .video {
                     Button("Play full quality") { Task { await playFull() } }
                         .disabled(busy != nil)
-                        .help("Downloads the original 4K file to the Mac and plays it")
+                        .help("Copies the original, full-quality file to this Mac, then plays it")
                     Button("Edit & publish…") { showEditor = true }
                         .disabled(busy != nil)
                 }
@@ -284,8 +288,8 @@ struct MediaDetailView: View {
     private var deleteTitle: String { "Delete \(item.name) from the camera?" }
     private var deleteMessage: String {
         clipHasVerifiedCopy(item.path)
-            ? "A verified backup copy exists. The file on the SD card is removed permanently."
-            : "No verified backup copy exists. The file is removed permanently and cannot be recovered."
+            ? "A verified backup copy exists, so the clip is safe. The file on the camera's memory card is deleted for good."
+            : "There is no verified backup copy. The file is deleted for good and cannot be recovered."
     }
 
     private func load() async {

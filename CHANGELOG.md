@@ -3,6 +3,40 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Help tips: a small **?** next to every remaining technical term opens a short, plain-English
+  explanation (what it is, why you would want it, an example). All explanations live in one place
+  in the app so the wording stays consistent.
+- [Glossary](docs/glossary.md): every technical word in the app and the docs, in alphabetical order,
+  explained in plain English. Linked from the README, docs/README.md, the user guide, getting started
+  and accounts setup.
+- Add-destination sheets now open with a title and one sentence on what a folder, network drive or
+  cloud storage is and what you need.
+
+### Changed
+- Plain-language pass over every screen for people new to the technology. Notable renames:
+  **Add NAS (SMB)…** → **Add network drive (NAS)…**; **Add S3 storage…** → **Add cloud storage (S3)…**;
+  **Share URL** → **Network address**; **Endpoint** → **Server address (endpoint)**; **Path prefix** →
+  **Folder inside the bucket**; **Callback URL** → **Sign-in return address**; **Callback port** →
+  **Return address port**; **MCP server** → **Connection for AI apps (MCP)**; **Audit log…** →
+  **Request history (audit log)…**; **Preset** → **Shooting mode**; **Sync clock** → **Set camera clock**;
+  **Preview (LRV)** → **Quick preview**; **Run queue** → **Start uploads**; **Set to playhead** →
+  **Use current position**; **Export trimmed / vertical** → **Export wide (16:9)… / Export tall (9:16)…**;
+  **Settings → AI** → **Settings → AI shot planning**, with the key called **Claude key (Anthropic API key)**;
+  **Firmware** → **Camera software**; "SD card" → "camera's memory card"; "wpm" → "words/min".
+- Publish queue statuses read Waiting, Preparing video, Uploading, Site is processing, Done, Failed
+  and Cancelled.
+- The agent approval banner names the action in words (for example "wants to record a clip") instead
+  of the tool name, and video job roles show waiting, working, done or stalled.
+- Descriptions and empty states rewritten as short, everyday sentences. Docs updated so every quoted
+  label matches the app.
+
+### Fixed
+- Accounts setup no longer says there is no field for the X live server address; it is in
+  **Settings → Live streaming: server addresses**.
+
 ## [0.1.1] - 2026-12-13
 
 ### Added

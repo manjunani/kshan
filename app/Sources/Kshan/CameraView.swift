@@ -104,7 +104,7 @@ struct CameraView: View {
         VStack(spacing: 12) {
             if app.camera == nil {
                 ContentUnavailableView("No camera connected", systemImage: "camera",
-                                       description: Text("Plug in the GoPro over USB and turn it on."))
+                                       description: Text("Connect the GoPro to this Mac with a USB cable and turn it on."))
             } else {
                 if model.rec?.systemHot == true {
                     HStack {
@@ -145,8 +145,10 @@ struct CameraView: View {
                     if model.viewfinderOn {
                         Button("Stop viewfinder") { model.stopViewfinder() }
                         Text(String(format: "%.0f fps", model.fps)).foregroundStyle(.secondary).monospacedDigit()
+                            .help("Frames per second: how many pictures the live view shows each second")
                     } else {
                         Button("Start viewfinder") { if let c = app.camera { Task { await model.startViewfinder(c) } } }
+                        HelpTip(term: .viewfinder)
                     }
                     Divider().frame(height: 20)
                     if model.rec?.encoding == true {
@@ -163,18 +165,19 @@ struct CameraView: View {
                         }.tint(.red).buttonStyle(.borderedProminent).disabled(model.busy)
                     }
                     Spacer()
-                    Picker("Preset", selection: Binding(
+                    Picker("Shooting mode", selection: Binding(
                         get: { model.presets.first(where: { $0.active })?.id ?? -1 },
-                        set: { id in if let c = app.camera { Task { await model.run("Preset changed") { try c.loadPreset(id: id) }; await model.loadPresets(c) } } })) {
+                        set: { id in if let c = app.camera { Task { await model.run("Shooting mode changed") { try c.loadPreset(id: id) }; await model.loadPresets(c) } } })) {
                         ForEach(["video", "photo", "timelapse"], id: \.self) { group in
-                            Section(group.capitalized) {
+                            Section(group == "timelapse" ? "Time-lapse" : group.capitalized) {
                                 ForEach(model.presets.filter { $0.group == group }, id: \.id) { p in Text(p.name).tag(p.id) }
                             }
                         }
                     }
-                    .frame(width: 240)
+                    .frame(width: 280)
                     .disabled(model.rec?.encoding == true)
-                    Button("Sync clock") {
+                    HelpTip(term: .preset)
+                    Button("Set camera clock") {
                         if let c = app.camera {
                             let now = Int64(Date().timeIntervalSince1970)
                             let tz = Int32(TimeZone.current.secondsFromGMT() / 60)
@@ -186,7 +189,7 @@ struct CameraView: View {
                 }
                 ForecastRow()
                 if let m = model.message { Text(m).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-                Text("Photos: switch the preset to Photo, then press Record to take one. The viewfinder closes while recording.").font(.callout).foregroundStyle(.secondary)
+                Text("To take a photo, set the shooting mode to a Photo mode, then press Record. The viewfinder closes while the camera records.").font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -220,16 +223,17 @@ struct ForecastRow: View {
                     Label(String(format: "About %.0f min until it overheats", m), systemImage: "thermometer.high")
                         .foregroundStyle(m < 10 ? .red : (m < 20 ? .orange : .primary))
                 } else if f.plateauC >= 60 {
-                    Label(String(format: "Runs warm: levels off near %.0f °C; a hot room or sun can still shut it down", f.plateauC), systemImage: "thermometer.medium")
+                    Label(String(format: "Runs warm: settles near %.0f °C. A hot room or direct sun can still make it switch off", f.plateauC), systemImage: "thermometer.medium")
                         .foregroundStyle(.orange)
                 } else {
-                    Label(String(format: "Stays cool: levels off near %.0f °C", f.plateauC), systemImage: "thermometer.low").foregroundStyle(.green)
+                    Label(String(format: "Stays cool: settles near %.0f °C", f.plateauC), systemImage: "thermometer.low").foregroundStyle(.green)
                 }
             } else {
-                Label("Heat forecast appears after a clip of 20 s or more", systemImage: "thermometer.medium").foregroundStyle(.secondary)
+                Label("Record a clip of 20 seconds or more to see a heat forecast", systemImage: "thermometer.medium").foregroundStyle(.secondary)
             }
-            if let b = app.batteryMinutes { Label(String(format: "Battery ~%.0f min", b), systemImage: "battery.50") }
-            if let l = app.heatLabel { Text("based on your last clips at \(l)").foregroundStyle(.secondary) }
+            if let b = app.batteryMinutes { Label(String(format: "Battery about %.0f min", b), systemImage: "battery.50") }
+            if let l = app.heatLabel { Text("based on your recent clips at \(l)").foregroundStyle(.secondary) }
+            HelpTip(term: .heatForecast)
             Spacer()
         }
         .font(.callout)

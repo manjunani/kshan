@@ -70,7 +70,7 @@ struct PracticeView: View {
         HSplitView {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Practice").font(.title2.bold())
-                Text("Record a short take talking to the camera. Kshan listens and watches on this Mac only and shows how you did.")
+                Text("Record a short take (one try) talking to the camera. Kshan listens and watches on this Mac only, then shows how you did.")
                     .foregroundStyle(.secondary)
                 if let l = model.ladder {
                     GroupBox {
@@ -82,12 +82,17 @@ struct PracticeView: View {
                             }
                             Text(l.title).font(.title3.bold())
                             Text(l.nextUnlockHint).font(.callout).foregroundStyle(.secondary)
-                            Button { model.rehearsing = true } label: {
-                                Label("Rehearse with Live director (\(Int(l.targetS)) s)", systemImage: "person.wave.2.fill")
+                            HStack(spacing: 4) {
+                                Button { model.rehearsing = true } label: {
+                                    Label("Rehearse with Live director (\(Int(l.targetS)) s)", systemImage: "person.wave.2.fill")
+                                }
+                                .buttonStyle(.borderedProminent).disabled(model.busy || model.recording)
+                                HelpTip(term: .liveDirector)
                             }
-                            .buttonStyle(.borderedProminent).disabled(model.busy || model.recording)
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                    } label: { Label("Confidence ladder", systemImage: "stairs") }
+                    } label: {
+                        HStack(spacing: 4) { Label("Confidence ladder", systemImage: "stairs"); HelpTip(term: .confidenceLadder) }
+                    }
                 }
                 HStack {
                     if model.recording {
@@ -116,8 +121,8 @@ struct PracticeView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             change("Filler words per minute", c.fillersPerMinuteChange, lowerIsBetter: true)
                             change("Words per minute", c.wpmChange, lowerIsBetter: nil)
-                            change("Pauses over 2 s", Double(c.pausesChange), lowerIsBetter: true)
-                            if let e = c.eyeContactChange { change("Eye contact (points)", e * 100, lowerIsBetter: false) }
+                            change("Pauses longer than 2 s", Double(c.pausesChange), lowerIsBetter: true)
+                            if let e = c.eyeContactChange { change("Eye contact (percentage points)", e * 100, lowerIsBetter: false) }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -126,7 +131,7 @@ struct PracticeView: View {
                     HStack {
                         Text(Date(timeIntervalSince1970: TimeInterval(t.createdAt)), format: .dateTime.day().month().hour().minute())
                         Spacer()
-                        Text(String(format: "%.0f wpm · %.1f fillers/min", t.stats.wordsPerMinute, t.stats.fillersPerMinute))
+                        Text(String(format: "%.0f words/min · %.1f fillers/min", t.stats.wordsPerMinute, t.stats.fillersPerMinute))
                             .foregroundStyle(.secondary).monospacedDigit()
                     }.tag(t.id)
                 }
@@ -169,16 +174,16 @@ struct TakeDetail: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let player { VideoPlayer(player: player).frame(height: 260) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 10) {
-                    stat("Pace", String(format: "%.0f wpm", take.stats.wordsPerMinute), hint: "130–160 feels natural")
-                    stat("Filler words", String(format: "%.1f / min", take.stats.fillersPerMinute), hint: "\(take.stats.fillers) in total")
+                    stat("Pace", String(format: "%.0f words/min", take.stats.wordsPerMinute), hint: "130–160 feels natural", term: .wordsPerMinute)
+                    stat("Filler words", String(format: "%.1f / min", take.stats.fillersPerMinute), hint: "\(take.stats.fillers) in total", term: .fillerWords)
                     stat("Long pauses", "\(take.stats.pausesOver2s)", hint: String(format: "longest %.1f s", take.stats.longestPauseS))
-                    stat("Eye contact", take.stats.eyeContactRatio.map { String(format: "%.0f%%", $0 * 100) } ?? "–", hint: "looking at the lens")
+                    stat("Eye contact", take.stats.eyeContactRatio.map { String(format: "%.0f%%", $0 * 100) } ?? "–", hint: "time spent looking at the lens", term: .eyeContact)
                 }
                 if !take.stats.fillerBreakdown.isEmpty {
                     Text("Fillers: " + take.stats.fillerBreakdown.map { "\($0.word) ×\($0.count)" }.joined(separator: ", "))
                         .foregroundStyle(.secondary)
                 }
-                Text("Transcript").font(.headline)
+                TermLabel("Transcript", term: .transcript).font(.headline)
                 Text(take.transcript.isEmpty ? "No speech found." : take.transcript).textSelection(.enabled)
                 HStack {
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: take.sourcePath)]) }
@@ -193,9 +198,12 @@ struct TakeDetail: View {
         .id(take.id)
     }
 
-    private func stat(_ title: String, _ value: String, hint: String) -> some View {
+    private func stat(_ title: String, _ value: String, hint: String, term: GlossaryTerm? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Text(title)
+                if let term { HelpTip(term: term) }
+            }.foregroundStyle(.secondary)
             Text(value).font(.title2.bold().monospacedDigit())
             Text(hint).font(.callout).foregroundStyle(.secondary)
         }

@@ -51,14 +51,14 @@ struct PublishView: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                Text("Publish queue").font(.title2)
+                TermLabel("Publish queue", term: .publishQueue).font(.title2)
                 Spacer()
                 if queue.running {
                     ProgressView().controlSize(.small)
                     Text(queue.label).foregroundStyle(.secondary)
                     Button("Pause") { queue.pause() }
                 } else {
-                    Button("Run queue") { queue.start() }
+                    Button("Start uploads") { queue.start() }
                         .disabled(!queue.jobs.contains { [.queued, .exporting, .uploading, .processing].contains($0.status) })
                 }
             }
@@ -90,7 +90,7 @@ struct PublishView: View {
                         description: Text("Pick a clip in Library, then choose Edit & publish."))
                 }
             }
-            Text("Published clips come from Library → select a clip → Edit & publish.")
+            Text("To add a clip: open Library, pick a clip, then choose Edit & publish.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding()
@@ -99,8 +99,8 @@ struct PublishView: View {
 
     private func statusText(_ s: PublishJobStatus) -> String {
         switch s {
-        case .queued: return "Queued"; case .exporting: return "Exporting"; case .uploading: return "Uploading"
-        case .processing: return "Processing"; case .done: return "Done"; case .failed: return "Failed"; case .cancelled: return "Cancelled"
+        case .queued: return "Waiting"; case .exporting: return "Preparing video"; case .uploading: return "Uploading"
+        case .processing: return "Site is processing"; case .done: return "Done"; case .failed: return "Failed"; case .cancelled: return "Cancelled"
         }
     }
     private func color(_ s: PublishJobStatus) -> Color {
@@ -139,7 +139,7 @@ struct EditPublishSheet: View {
                 ContentUnavailableView {
                     Label("Download the clip first", systemImage: "arrow.down.circle")
                 } description: {
-                    Text("Editing works on the full-quality file on this Mac.")
+                    Text("Editing needs the full-quality file on this Mac. Download copies it from the camera.")
                 } actions: {
                     Button("Download") { Task { await download() } }.disabled(busy != nil)
                 }
@@ -148,34 +148,40 @@ struct EditPublishSheet: View {
                 if let player { VideoPlayer(player: player).frame(height: 240) }
                 if let info {
                     HStack {
-                        Text("In \(fmt(start))")
+                        Text("Start \(fmt(start))")
                         Slider(value: $start, in: 0...max(info.durationS, 0.1)) { _ in seek(start) }
-                        Button("Set to playhead") { start = player?.currentTime().seconds ?? start }
+                        Button("Use current position") { start = player?.currentTime().seconds ?? start }
+                            .help("Sets the start to where the video is paused now")
                     }
                     HStack {
-                        Text("Out \(fmt(end))")
+                        Text("End \(fmt(end))")
                         Slider(value: $end, in: 0...max(info.durationS, 0.1)) { _ in seek(end) }
-                        Button("Set to playhead") { end = player?.currentTime().seconds ?? end }
+                        Button("Use current position") { end = player?.currentTime().seconds ?? end }
+                            .help("Sets the end to where the video is paused now")
                     }
-                    Text("Clip length \(fmt(max(0, end - start))) · source \(info.width)×\(info.height) \(Int(info.fps.rounded())) fps")
-                        .font(.callout).foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Text("Length \(fmt(max(0, end - start))) · original \(info.width)×\(info.height), \(Int(info.fps.rounded())) fps")
+                        HelpTip(term: .resolution)
+                    }
+                    .font(.callout).foregroundStyle(.secondary)
                 }
                 Divider()
                 HStack(alignment: .top, spacing: 24) {
                     VStack(alignment: .leading) {
-                        Text("Publish to").bold()
+                        TermLabel("Publish to", term: .aspectRatio).bold()
                         ForEach(PublishPlatform.allCases) { p in
                             Toggle(isOn: Binding(get: { selected.contains(p) }, set: { if $0 { selected.insert(p) } else { selected.remove(p) } })) {
                                 HStack {
                                     Text(p.label)
-                                    Text(p == .instagram ? "9:16" : "16:9").font(.callout).foregroundStyle(.secondary)
+                                    Text(p == .instagram ? "tall 9:16" : "wide 16:9").font(.callout).foregroundStyle(.secondary)
                                     if signedIn[p] != true { Text("not signed in").font(.caption).foregroundStyle(.orange) }
                                 }
                             }
                         }
                         if selected.contains(.instagram) {
-                            Text("Vertical crop position").font(.callout)
-                            Slider(value: $cropX, in: 0...1) { Text("") } minimumValueLabel: { Text("L") } maximumValueLabel: { Text("R") }
+                            Text("Part of the picture to keep in the tall video").font(.callout)
+                            Slider(value: $cropX, in: 0...1) { Text("Part of the picture to keep") } minimumValueLabel: { Text("Left") } maximumValueLabel: { Text("Right") }
+                                .labelsHidden()
                                 .frame(width: 180)
                         }
                     }
@@ -186,11 +192,14 @@ struct EditPublishSheet: View {
                                 .lineLimit(2...4)
                         }
                         if selected.contains(.youTube) {
-                            Picker("YouTube privacy", selection: $privacy) {
-                                Text("Private").tag(PublishPrivacy.private)
-                                Text("Unlisted").tag(PublishPrivacy.unlisted)
-                                Text("Public").tag(PublishPrivacy.public)
-                            }.frame(width: 260)
+                            HStack(spacing: 4) {
+                                Picker("YouTube privacy", selection: $privacy) {
+                                    Text("Private").tag(PublishPrivacy.private)
+                                    Text("Unlisted").tag(PublishPrivacy.unlisted)
+                                    Text("Public").tag(PublishPrivacy.public)
+                                }.frame(width: 260)
+                                HelpTip(term: .youtubePrivacy)
+                            }
                         }
                     }
                 }
@@ -198,8 +207,9 @@ struct EditPublishSheet: View {
                 if let message { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
                 manualUpload
                 HStack {
-                    Button("Export trimmed (16:9)") { Task { await export(vertical: false) } }.disabled(busy != nil || end <= start)
-                    Button("Export vertical (9:16)") { Task { await export(vertical: true) } }.disabled(busy != nil || end <= start)
+                    Button("Export wide (16:9)…") { Task { await export(vertical: false) } }.disabled(busy != nil || end <= start)
+                    Button("Export tall (9:16)…") { Task { await export(vertical: true) } }.disabled(busy != nil || end <= start)
+                    HelpTip(term: .export)
                     Spacer()
                     Button("Close") { dismiss() }
                     Button("Publish") { publish() }
@@ -223,7 +233,7 @@ struct EditPublishSheet: View {
                 .padding(8)
                 .background(RoundedRectangle(cornerRadius: 8).fill(missing.isEmpty ? Color.clear : Color.accentColor.opacity(0.08)))
         } else if !missing.isEmpty {
-            Label("Not signed in to \(missing.map(\.label).joined(separator: ", ")). No setup needed: export the clip below, then use Upload manually.",
+            Label("You are not signed in to \(missing.map(\.label).joined(separator: ", ")). That is fine: export the clip below, then use Upload manually.",
                   systemImage: "arrow.up.doc")
                 .font(.callout)
                 .padding(8)
@@ -297,13 +307,17 @@ struct PublishAccountsSection: View {
 
     var body: some View {
         Section {
-            Text("Each platform needs your own free developer app. Open a platform's setup guide for the steps. To skip setup, use Upload manually in Edit & publish after an export.")
-                .font(.callout).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("To post straight from Kshan, each site needs a free developer app that you create once. Open a site's setup guide below for the steps. Prefer no setup? Export a clip, then use Upload manually in Edit & publish.")
+                    .fixedSize(horizontal: false, vertical: true)
+                HelpTip(term: .developerApp)
+            }
+            .font(.callout).foregroundStyle(.secondary)
             CallbackPortRow(callbackURL: $callbackURL)
         } header: {
             Text("Publishing accounts")
         } footer: {
-            Text("Tokens and secrets are kept only in the macOS Keychain. The full guide is in docs/accounts-setup.md.")
+            Text("Sign-ins and secrets are kept only in your Mac's Keychain. The full guide is in docs/accounts-setup.md.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { refresh() }
@@ -327,16 +341,16 @@ struct PublishAccountsSection: View {
                         }
                     }
                 }
-                LabeledContent("Client ID") {
+                LabeledContent {
                     HStack(spacing: 8) {
                         TextField("Client ID", text: Binding(get: { clientIds[p] ?? "" }, set: { clientIds[p] = $0 }),
-                                  prompt: Text("From the developer console"))
+                                  prompt: Text("From the site's developer page"))
                             .labelsHidden()
                             .frame(maxWidth: 360)
                         Button("Save") {}.hidden().accessibilityHidden(true) // keeps both fields the same width
                     }
-                }
-                LabeledContent("Client secret") {
+                } label: { TermLabel("Client ID", term: .clientID) }
+                LabeledContent {
                     HStack(spacing: 8) {
                         SecureField("Client secret", text: Binding(get: { secrets[p] ?? "" }, set: { secrets[p] = $0 }),
                                     prompt: Text("Only if the platform gives one"))
@@ -346,12 +360,12 @@ struct PublishAccountsSection: View {
                             do {
                                 let s = secrets[p] ?? ""
                                 try setClientConfig(platform: p, clientId: clientIds[p] ?? "", clientSecret: s.isEmpty ? nil : s)
-                                secrets[p] = ""; status[p] = "Saved. The secret is in the Keychain."
+                                secrets[p] = ""; status[p] = "Saved. The secret is in your Keychain."
                             } catch { status[p] = friendlyError(error) }
                         }
                         .disabled((clientIds[p] ?? "").isEmpty)
                     }
-                }
+                } label: { TermLabel("Client secret", term: .clientSecret) }
                 if let r = testResult[p] {
                     Label(r.text, systemImage: r.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
                         .foregroundStyle(r.ok ? .green : .red)
@@ -383,11 +397,11 @@ struct PublishAccountsSection: View {
             status[p] = "Finish signing in in your browser…"
             try await runCore { try completeSignIn(platform: p) }
             status[p] = "Signed in."
-            if test { testResult[p] = (true, "Sign-in works. Kshan received the callback and stored the tokens in the Keychain.") }
+            if test { testResult[p] = (true, "Sign-in works. Kshan is connected and saved the sign-in in your Keychain.") }
         } catch {
             let msg = friendlyError(error)
             if test {
-                testResult[p] = (false, "Sign-in failed: \(msg). Check the setup guide; for X and Instagram the callback URL must match exactly.")
+                testResult[p] = (false, "Sign-in failed: \(msg). Check the setup guide. For X and Instagram, the sign-in return address must match exactly.")
             } else {
                 status[p] = msg
             }

@@ -2,7 +2,8 @@
 
 Kshan has one window with a sidebar on the left and a status bar at the bottom. This guide goes
 through every screen in sidebar order. Setup for online accounts is in
-[Accounts setup](accounts-setup.md).
+[Accounts setup](accounts-setup.md). New to a word? The [glossary](glossary.md) explains every term in
+plain English. In the app, click the small **?** next to a term for a short explanation.
 
 - [Status bar](#status-bar)
 - [Library](#library) (with [Edit & publish](#edit--publish))
@@ -22,7 +23,7 @@ Always visible at the bottom of the window.
 
 - **Dot and message:** green with the camera model when a camera is connected, grey with
   "No camera connected" otherwise. Kshan checks every 5 seconds.
-- **Firmware**, **battery %** and **free SD space** of the connected camera.
+- **Camera software** (firmware) version, **battery %** and **free space** on the camera's memory card.
 - **Recording** (red) while the camera records, and **Camera hot** when the camera reports overheating.
 - **Temperature:** the highest temperature recorded in the newest clip (from the camera's own
   telemetry). Red when it is hot.
@@ -36,7 +37,7 @@ appears at the top of every screen.
 
 ![The Library screen with clips from a GoPro (previews blurred)](images/library.png)
 
-Shows everything on the camera's SD card, newest first.
+Shows everything on the camera's memory card (SD card), newest first.
 
 **With the camera connected**
 
@@ -51,8 +52,8 @@ Shows everything on the camera's SD card, newest first.
 
 **Clip detail (right side)**
 
-- **Player:** plays the low-resolution preview (LRV) straight from the camera, so scrubbing is fast.
-  The tag above the buttons says **Preview (LRV)** or **Full quality**.
+- **Player:** plays a small, lower-quality copy straight from the camera, so skimming is fast (GoPro
+  calls it an LRV file). The tag above the buttons says **Quick preview** or **Full quality**.
 - Resolution, frame rate, length and size.
 - **Play full quality:** downloads the original file to
   `~/Library/Application Support/Kshan/downloads` with a progress bar, then plays it. If the file is
@@ -60,7 +61,7 @@ Shows everything on the camera's SD card, newest first.
 - **Edit & publish…** (videos only): opens the editor described below.
 - **Reveal in Finder:** shows the downloaded file. If it is not downloaded but a verified backup is
   on this Mac, the button is **Reveal backup in Finder**.
-- **Delete from camera…:** removes the file from the SD card after a confirmation. The dialog says
+- **Delete from camera…:** removes the file from the camera's memory card after a confirmation. The dialog says
   whether a verified backup exists. Without one, the button reads **Delete without a backup**.
   Deleting cannot be undone.
 
@@ -75,17 +76,19 @@ it, see when it was verified, and **Reveal in Finder**.
 Opened from a video's detail in Library. Editing works on the full-quality file on the Mac.
 
 - If the clip is not downloaded yet, click **Download** first (the camera must be connected).
-- **In / Out sliders:** set the start and end of the trim. **Set to playhead** uses the player's
-  current position. Below them: the trimmed length and the source resolution and frame rate.
-- **Publish to:** tick YouTube (16:9), Instagram (9:16) and X (16:9) in any mix. A platform you have
+- **Start / End sliders:** set where the trimmed clip starts and ends. **Use current position** takes
+  the spot where the player is paused. Below them: the trimmed length and the original picture size
+  and frame rate.
+- **Publish to:** tick YouTube (wide 16:9), Instagram (tall 9:16) and X (wide 16:9) in any mix. A platform you have
   not signed in to shows "not signed in".
-- **Vertical crop position** (when Instagram is ticked): slides the 9:16 crop window from the left
-  (L) to the right (R) of the frame.
+- **Part of the picture to keep in the tall video** (when Instagram is ticked): slides the tall 9:16
+  window from the left to the right of the frame.
 - **Title (YouTube)**, and one **caption** field per ticked platform. If the title is empty, the file
   name is used.
 - **YouTube privacy:** Private, Unlisted (default) or Public.
-- **Export trimmed (16:9):** saves the trimmed clip (HEVC, about the source bitrate) where you choose.
-- **Export vertical (9:16):** saves a 1080×1920 H.264 crop where you choose.
+- **Export wide (16:9)…:** saves the trimmed clip as a new file where you choose (HEVC, about the
+  same quality as the original).
+- **Export tall (9:16)…:** saves a 1080×1920 tall crop (H.264) where you choose.
 - **Publish:** adds one job per ticked platform to the publish queue and starts it. Progress is on the
   [Publish](#publish) screen.
 - **Upload manually** (no setup needed): after an export, one button per platform shows the file in
@@ -134,10 +137,10 @@ Needs the camera connected.
   times).
 - **Record / Stop recording:** starts and stops recording. The camera cannot record in webcam mode,
   so Record closes the viewfinder first. While recording, a red **REC** timer shows on the picture.
-- **Photos:** switch the preset to a Photo preset, then press **Record** to take one.
-- **Preset:** the camera's own presets grouped as Video, Photo and Timelapse. Picking one switches
-  the camera. Disabled while recording.
-- **Sync clock:** sets the camera's date, time and time zone to the Mac's.
+- **Photos:** set the shooting mode to a Photo mode, then press **Record** to take one.
+- **Shooting mode** (preset): the camera's own saved settings, grouped as Video, Photo and
+  Time-lapse. Picking one switches the camera. Disabled while recording.
+- **Set camera clock:** sets the camera's date, time and time zone to the Mac's.
 - **Overheat banner:** when the camera reports it is too hot, a red banner appears with a
   **Stop recording** button.
 - **Forecast row:**
@@ -168,7 +171,7 @@ framework. Nothing is uploaded.
   the next unlock.
 - **Rehearse with Live director (N s):** opens the rehearsal sheet (below).
 - **Since your first take:** after two takes, shows the change in filler words per minute, words per
-  minute, pauses over 2 seconds and eye contact. Green means better.
+  minute, pauses longer than 2 seconds and eye contact. Green means better.
 - **Takes:** every analysed take with its date, words per minute and fillers per minute.
 
 **Take detail**
@@ -199,7 +202,7 @@ Plans the shots for a story, then checks which ones you already have.
 
 - **Scene box and Plan shots:** describe the day or the story, then click **Plan shots**. Kshan sends
   only this text to Claude, using your own Anthropic API key, and gets back a titled plan of 5 to 10
-  shots. Needs the key in Settings → AI; without it the screen says so.
+  shots. Needs the key in Settings → AI shot planning; without it the screen says so.
 - **Plans:** all your plans, newest first. Select one to open it.
 - **Check my clips:** labels every video already on this Mac (downloaded clips and verified backups
   on this Mac) by looking at 3 frames of each with Apple's Vision framework, on the Mac. Then each
@@ -217,14 +220,16 @@ Plans the shots for a story, then checks which ones you already have.
 - **Destinations:** each destination with an on/off switch, its name and details, **Test** (writes,
   reads back and deletes a small test file, then shows the result) and a trash button that removes
   it from Kshan (files already copied stay).
-- **Add folder or drive…**, **Add NAS (SMB)…**, **Add S3 storage…:** add a destination. Setup for NAS
-  and S3 is in [Accounts setup](accounts-setup.md#nas-smb).
+- **Add folder or drive…**, **Add network drive (NAS)…**, **Add cloud storage (S3)…:** add a
+  destination. A network drive is a storage box on your home or office network; cloud storage is
+  online storage such as Backblaze B2 or Amazon S3. Setup for both is in
+  [Accounts setup](accounts-setup.md#nas-smb).
 - **Automatic:** **Back up new clips when the camera is plugged in** runs one backup each time you
   connect the camera, to every enabled destination, after the free-space check. Off by default.
 - **Back up new clips:** backs up every clip that lacks a verified copy on an enabled destination.
   **Stop** cancels cleanly between chunks.
 - **Report:** copied, already backed up and failed counts, any errors, and for each destination the
-  number of clips still pending (marked "offline" if the destination could not be reached).
+  number of clips still to copy (marked "cannot reach it right now" if the destination was offline).
 
 How a backup works: free-space check (every folder or NAS destination and the Mac's staging folder
 need the clips' size plus 2 GB), then for each clip: download once to the Mac, copy to every enabled
@@ -237,12 +242,12 @@ in parts, and an interrupted upload resumes where it stopped.
 The publish queue. Jobs come from Library → a clip → **Edit & publish…**.
 
 - **Table:** clip, platform, title (or caption), status and actions.
-- **Status:** Queued, Exporting, Uploading (with a progress bar), Processing, Done, Failed or
-  Cancelled.
+- **Status:** Waiting, Preparing video, Uploading (with a progress bar), Site is processing, Done,
+  Failed or Cancelled.
 - **Open:** opens the published post or video when the platform returns a link.
 - **Retry** (failed jobs) and **Cancel** (queued or failed jobs). Hover over the buttons of a failed
   job to see its error.
-- **Run queue / Pause:** starts or pauses the queue. Pausing keeps every job's state. Unfinished jobs
+- **Start uploads / Pause:** starts or pauses the queue. Pausing keeps every job's state. Unfinished jobs
   resume the next time the queue runs, also after quitting and reopening Kshan. A failure in one job
   does not stop the others.
 
@@ -250,7 +255,8 @@ Each job first exports the trimmed clip (16:9 for YouTube and X, 9:16 for Instag
 `~/Library/Application Support/Kshan/exports`, then uploads it.
 
 Publishing through the queue needs a sign-in with your own developer app on each platform. Settings →
-Publishing accounts has a **Setup guide** per platform, the callback URL to register (with **Copy**)
+Publishing accounts has a **Setup guide** per platform, the **Sign-in return address** (callback
+URL) to register (with **Copy**)
 and **Test sign-in**. See [Accounts setup](accounts-setup.md). Without a sign-in, use **Upload
 manually** in Edit & publish.
 
@@ -259,13 +265,13 @@ manually** in Edit & publish.
 Stream the camera to YouTube, Instagram and X at the same time, straight from the Mac. Needs the
 camera connected.
 
-- **Go live on:** a switch per platform, with its shape (16:9 for YouTube and X, 9:16 vertical for
-  Instagram) and whether a stream key is saved. Your choice is remembered.
-- **Instagram (this session only):** paste the stream URL and stream key from Instagram Live Producer.
-  They are kept in memory and forgotten when the stream stops.
+- **Go live on:** a switch per platform, with its shape (Wide 16:9 for YouTube and X, Tall 9:16 for
+  Instagram) and whether a stream key is saved ("Stream key saved" or "Stream key needed"). Your choice is remembered.
+- **Instagram (this session only):** paste the **Server address (stream URL)** and **Stream key** from
+  Instagram Live Producer. Kshan keeps them only until the stream ends.
 - **YouTube / X stream key:** shown when a ticked platform has no saved key. Paste it and click
   **Save to Keychain**.
-- **Quality (automatic):** **Measure** uploads 8 MB to a public speed test and shows your upload speed.
+- **Video quality (set automatically):** **Measure speed** uploads 8 MB to a public speed test and shows your upload speed.
   Kshan then plans a resolution and bitrate per platform so all streams together use at most 80% of
   it, from 1080p at 6000 kbps down to 480p at 1000 kbps. If even the lowest rung does not fit, that
   platform shows "Paused: upload too slow".
@@ -283,18 +289,22 @@ camera connected.
 
 ![Settings with the callback URL and per-platform publishing setup](images/settings.png)
 
-- **Live: route:** "Direct from Mac" (one stream per platform from this Mac). "Cloud relay" is shown
-  as coming later and cannot be picked.
-- **Live: server URLs:** the YouTube server Kshan streams to, and the X server URL if one is set.
-- **AI:** paste your Anthropic API key and click **Save** (stored in the Keychain). **Remove** deletes
+- **Live streaming: how it is sent:** "Straight from this Mac" (one stream per platform from this
+  Mac). "Through a cloud server" is shown as coming later and cannot be picked.
+- **Live streaming: server addresses:** the YouTube server Kshan streams to, and a field for the X
+  server address with **Save**.
+- **AI shot planning:** paste your **Claude key** (Anthropic API key) and click **Save** (stored in the
+  Keychain). **Remove** deletes
   it. Used only by Shot list planning.
-- **Publishing accounts:** per platform (YouTube, Instagram, X): **Client ID**, **Client secret**,
-  **Save**, and **Sign in…** / **Sign out**. Sign-in opens your browser. See
+- **Publishing accounts:** the **Return address port** and **Sign-in return address**, then per
+  platform (YouTube, Instagram, X): **Client ID**, **Client secret**, **Save**, **Test sign-in**,
+  **Sign in…** / **Sign out** and a **Setup guide**. Sign-in opens your browser. See
   [Accounts setup](accounts-setup.md).
-- **Downloads:** how many full-quality originals are in the downloads folder and their size.
+- **Downloads:** **Full-quality copies on this Mac**: how many files are in the downloads folder
+  and their size.
   **Show in Finder**, and **Clear downloads…**, which moves them to the Trash after asking (the
   originals stay on the camera and in your backups).
-- **About:** core version, the data folder, where secrets are kept, buttons to open the
+- **About:** engine version, the data folder, where passwords and keys are kept (the Keychain), buttons to open the
   open-source licences and the privacy page, and links to the source code, issue reporting and ways
   to support the project.
 
@@ -306,12 +316,15 @@ Full details: [Agent Link](agent-link.md).
 
 - **Let my agents use Kshan:** the main switch, saved as soon as you flip it. While it is off,
   every agent request fails with "Agent Link is off".
-- **Setup:** copy-paste setup for Claude Code, Claude Desktop, Cursor and any other MCP client, with
-  the `kshan-mcp` path filled in.
-- **Audit log…:** every agent request with time, caller, tool, decision (auto, approved, denied,
+- **Connection for AI apps (MCP):** the path of the `kshan-mcp` helper program.
+- **Set up an AI app:** copy-paste setup for Claude Code, Claude Desktop, Cursor and other AI apps
+  (MCP), with the `kshan-mcp` path filled in.
+- **Video jobs:** videos that several agents make together, with each role's status (waiting,
+  working, done or stalled).
+- **Request history (audit log)…:** every agent request with time, AI app, action, decision (auto, approved, denied,
   expired, off or error), result size and a note.
 - **Approval banner:** when an agent asks for a snapshot or to record a clip, an orange banner
-  ("<caller> wants to use <tool>") appears above every screen with **Deny** and **Approve**. With no
+  ("<caller> wants to take a snapshot from the camera", "… record a clip", and so on) appears above every screen with **Deny** and **Approve**. With no
   answer in 60 seconds, the request expires and nothing runs. The caller name is reported by the
   agent itself and is marked "(self-reported)".
 

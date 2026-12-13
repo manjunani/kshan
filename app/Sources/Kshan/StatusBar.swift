@@ -12,11 +12,12 @@ struct StatusBar: View {
                 .frame(width: 8, height: 8)
             Text(model.connectionMessage)
             if let info = model.info {
-                Text("Firmware \(info.firmware)").foregroundStyle(.secondary)
+                Text("Camera software \(info.firmware)").foregroundStyle(.secondary)
+                    .help("The software built into the camera (firmware). GoPro updates it through its Quik phone app.")
             }
             if let s = model.status {
                 Label("\(s.batteryPercent)%", systemImage: "battery.75")
-                Label(s.sdFreeBytes.gigabytes + " free", systemImage: "sdcard")
+                Label(s.sdFreeBytes.gigabytes + " free", systemImage: "sdcard").help("Free space on the camera's memory card")
                 if s.encoding { Label("Recording", systemImage: "record.circle").foregroundStyle(.red) }
                 if s.systemHot { Label("Camera hot", systemImage: "thermometer.high").foregroundStyle(.red) }
             }

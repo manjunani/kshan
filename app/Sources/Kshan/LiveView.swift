@@ -7,7 +7,7 @@ extension Platform: Identifiable, CaseIterable {
     var label: String {
         switch self { case .youtube: return "YouTube"; case .instagram: return "Instagram"; case .x: return "X" }
     }
-    var aspect: String { self == .instagram ? "9:16 vertical" : "16:9" }
+    var aspect: String { self == .instagram ? "Tall (9:16)" : "Wide (16:9)" }
 }
 
 /// Go Live sheet and live dashboard.
@@ -109,11 +109,11 @@ struct LiveView: View {
                             }
                             Spacer()
                             if p == .instagram {
-                                Text("Key pasted each session").font(.callout).foregroundStyle(.secondary)
+                                Text("Paste a new key each time").font(.callout).foregroundStyle(.secondary)
                             } else if live.savedKeys[p] == true {
-                                Label("Saved key", systemImage: "key.fill").font(.callout).foregroundStyle(.green)
+                                Label("Stream key saved", systemImage: "key.fill").font(.callout).foregroundStyle(.green)
                             } else {
-                                Text("No key saved").font(.callout).foregroundStyle(.orange)
+                                Text("Stream key needed").font(.callout).foregroundStyle(.orange)
                             }
                             Toggle(p.label, isOn: Binding(get: { live.selected.contains(p) }, set: { live.toggle(p, $0) }))
                                 .toggleStyle(.switch)
@@ -123,32 +123,46 @@ struct LiveView: View {
                 }
                 if live.selected.contains(.instagram) {
                     Section("Instagram (this session only)") {
-                        TextField("Stream URL", text: $live.instagramURL, prompt: Text("rtmps://… from Live Producer"))
-                        SecureField("Stream key", text: $live.instagramKey, prompt: Text("Paste this session's key"))
-                        Text("Copy both from Instagram Live Producer on instagram.com. They are kept in memory and forgotten when the stream stops.")
+                        LabeledContent {
+                            TextField("Server address", text: $live.instagramURL, prompt: Text("rtmps://… from Live Producer")).labelsHidden()
+                        } label: { TermLabel("Server address (stream URL)", term: .streamURL) }
+                        LabeledContent {
+                            SecureField("Stream key", text: $live.instagramKey, prompt: Text("Paste this stream's key")).labelsHidden()
+                        } label: { TermLabel("Stream key", term: .streamKey) }
+                        Text("Copy both from Instagram Live Producer on instagram.com. Kshan keeps them only until the stream ends.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 ForEach([Platform.youtube, .x]) { p in
                     if live.selected.contains(p) && live.savedKeys[p] != true {
-                        Section("\(p.label) stream key") {
+                        Section {
                             HStack {
                                 SecureField("Stream key", text: Binding(get: { keyDrafts[p] ?? "" }, set: { keyDrafts[p] = $0 }), prompt: Text("Paste the stream key"))
                                 Button("Save to Keychain") { live.saveKey(p, keyDrafts[p] ?? ""); keyDrafts[p] = nil }
                                     .disabled((keyDrafts[p] ?? "").isEmpty)
+                                HelpTip(term: .keychain)
                             }
+                        } header: {
+                            TermLabel("\(p.label) stream key", term: .streamKey)
                         }
                     }
                 }
-                Section("Quality (automatic)") {
+                Section("Video quality (set automatically)") {
                     HStack {
                         if let mbps = live.uploadMbps {
                             Text(String(format: "Upload speed: %.1f Mbps", mbps))
+                            HelpTip(term: .uploadSpeed)
                         } else {
                             Text("Upload speed not measured yet").foregroundStyle(.secondary)
+                            HelpTip(term: .uploadSpeed)
                         }
                         Spacer()
-                        Button("Measure") { Task { await live.measure() } }.disabled(live.busy != nil)
+                        Button("Measure speed") { Task { await live.measure() } }.disabled(live.busy != nil)
+                    }
+                    HStack(spacing: 4) {
+                        Text("Kshan picks the picture size and quality each site can get from your connection.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        HelpTip(term: .bitrate)
                     }
                     ForEach(live.plan, id: \.platform) { p in
                         HStack {
@@ -176,7 +190,7 @@ struct LiveView: View {
                     if app.camera == nil { Text("Connect the camera to go live.").foregroundStyle(.secondary) }
                 }
             } else {
-                Section("Live now") {
+                Section {
                     ForEach(live.statuses, id: \.platform) { s in
                         HStack {
                             Circle().fill(color(s.state)).frame(width: 12, height: 12)
@@ -193,6 +207,8 @@ struct LiveView: View {
                     if let s = app.status, s.systemHot {
                         Label("Camera reports it is hot", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     }
+                } header: {
+                    TermLabel("Live now", term: .bitrate)
                 }
                 Section {
                     Button(role: .destructive) { Task { await live.stop() } } label: {

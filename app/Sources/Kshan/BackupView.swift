@@ -62,7 +62,7 @@ struct BackupView: View {
         Form {
             Section("Destinations") {
                 if model.destinations.isEmpty {
-                    Text("No backup destination yet. Add a folder, a NAS share or S3-compatible storage.")
+                    Text("No backup destination yet. Add a folder or external drive, a network drive (NAS) or cloud storage (S3).")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(model.destinations, id: \.id) { d in
@@ -78,6 +78,7 @@ struct BackupView: View {
                         }
                         Spacer()
                         Button("Test") { Task { await model.test(d) } }
+                            .help("Checks that Kshan can reach this destination")
                         Button(role: .destructive) { model.remove(d) } label: { Image(systemName: "trash") }
                             .buttonStyle(.borderless)
                             .help("Remove this destination from Kshan (the files already there stay)")
@@ -85,15 +86,17 @@ struct BackupView: View {
                 }
                 HStack {
                     Button("Add folder or drive…") { adding = .folder }
-                    Button("Add NAS (SMB)…") { adding = .smb }
-                    Button("Add S3 storage…") { adding = .s3 }
+                    Button("Add network drive (NAS)…") { adding = .smb }
+                    HelpTip(term: .nas)
+                    Button("Add cloud storage (S3)…") { adding = .s3 }
+                    HelpTip(term: .s3)
                 }
             }
             Section("Automatic") {
                 Toggle("Back up new clips when the camera is plugged in", isOn: Binding(
                     get: { autoBackupEnabled() },
                     set: { try? setAutoBackupEnabled(enabled: $0); model.objectWillChange.send() }))
-                Text("Runs once each time you connect the camera, to every enabled destination, after checking free space.")
+                Text("Runs once each time you connect the camera. It first checks there is enough space, then copies to every destination that is switched on.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Back up") {
@@ -115,7 +118,7 @@ struct BackupView: View {
                     Text("Copied \(r.copied), already backed up \(r.skipped), failed \(r.failed)\(r.cancelled ? " (stopped)" : "")")
                     ForEach(r.pendingByDestination, id: \.destinationId) { p in
                         if p.count > 0 {
-                            Label("\(p.destinationName): Pending \(p.count) clips\(p.reachable ? "" : " (offline)")",
+                            Label("\(p.destinationName): \(p.count) clips still to copy\(p.reachable ? "" : " (cannot reach it right now)")",
                                   systemImage: "clock.badge.exclamationmark").foregroundStyle(.orange)
                         }
                     }
@@ -135,8 +138,8 @@ struct BackupView: View {
     private func describe(_ k: DestinationKind) -> String {
         switch k {
         case .folder(let path): return "Folder · \(path)"
-        case .smb(let url, let user): return "NAS (SMB) · \(url) · \(user)"
-        case .s3(let endpoint, let bucket, _, let prefix, _): return "S3 · \(endpoint) · \(bucket)/\(prefix)"
+        case .smb(let url, let user): return "Network drive (NAS) · \(url) · \(user)"
+        case .s3(let endpoint, let bucket, _, let prefix, _): return "Cloud storage (S3) · \(endpoint) · \(bucket)/\(prefix)"
         }
     }
 }
@@ -160,7 +163,11 @@ struct AddDestinationSheet: View {
 
     var body: some View {
         Form {
-            TextField("Name", text: $name, prompt: Text("e.g. Home NAS"))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(sheetTitle).font(.title3.bold())
+                Text(sheetHint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            TextField("Name", text: $name, prompt: Text(namePrompt))
             switch kind {
             case .folder:
                 HStack {
@@ -172,16 +179,32 @@ struct AddDestinationSheet: View {
                     }
                 }
             case .smb:
-                TextField("Share URL", text: $url, prompt: Text("smb://nas.local/share/GoPro"))
-                TextField("Username", text: $username)
-                SecureField("Password (stored in Keychain)", text: $password)
+                LabeledContent {
+                    TextField("Network address", text: $url, prompt: Text("smb://nas.local/share/GoPro")).labelsHidden()
+                } label: { TermLabel("Network address", term: .smbAddress) }
+                TextField("User name", text: $username)
+                LabeledContent {
+                    SecureField("Password", text: $password).labelsHidden()
+                } label: { TermLabel("Password (kept in your Keychain)", term: .keychain) }
             case .s3:
-                TextField("Endpoint", text: $endpoint, prompt: Text("https://s3.us-west-004.backblazeb2.com"))
-                TextField("Bucket", text: $bucket)
-                TextField("Region", text: $region)
-                TextField("Path prefix", text: $prefix)
-                TextField("Access key ID", text: $accessKey)
-                SecureField("Secret key (stored in Keychain)", text: $secretKey)
+                LabeledContent {
+                    TextField("Server address", text: $endpoint, prompt: Text("https://s3.us-west-004.backblazeb2.com")).labelsHidden()
+                } label: { TermLabel("Server address (endpoint)", term: .endpoint) }
+                LabeledContent {
+                    TextField("Bucket", text: $bucket).labelsHidden()
+                } label: { TermLabel("Bucket", term: .bucket) }
+                LabeledContent {
+                    TextField("Region", text: $region).labelsHidden()
+                } label: { TermLabel("Region", term: .region) }
+                LabeledContent {
+                    TextField("Folder inside the bucket", text: $prefix).labelsHidden()
+                } label: { TermLabel("Folder inside the bucket", term: .prefix) }
+                LabeledContent {
+                    TextField("Access key ID", text: $accessKey).labelsHidden()
+                } label: { TermLabel("Access key ID", term: .accessKey) }
+                LabeledContent {
+                    SecureField("Secret key", text: $secretKey).labelsHidden()
+                } label: { TermLabel("Secret key (kept in your Keychain)", term: .secretKey) }
             }
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
@@ -194,6 +217,30 @@ struct AddDestinationSheet: View {
         .textFieldStyle(.roundedBorder)
         .frame(width: 480)
         .padding()
+    }
+
+    private var sheetTitle: String {
+        switch kind {
+        case .folder: return "Add a folder or drive"
+        case .smb: return "Add a network drive (NAS)"
+        case .s3: return "Add cloud storage (S3)"
+        }
+    }
+
+    private var sheetHint: String {
+        switch kind {
+        case .folder: return "Pick a folder on this Mac or on an external drive. Kshan copies new clips into it."
+        case .smb: return "A storage box on your home or office network. Ask whoever set it up for its address, user name and password."
+        case .s3: return "Online storage such as Backblaze B2 or Amazon S3. Copy these details from your provider's website."
+        }
+    }
+
+    private var namePrompt: String {
+        switch kind {
+        case .folder: return "e.g. Backup drive"
+        case .smb: return "e.g. Home NAS"
+        case .s3: return "e.g. Backblaze"
+        }
     }
 
     private func add() {
@@ -239,7 +286,7 @@ struct BackupBadges: View {
             if names.isEmpty {
                 Label("Not backed up", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
             } else {
-                ForEach(names, id: \.self) { Label($0, systemImage: "checkmark.seal.fill").foregroundStyle(.green) }
+                ForEach(names, id: \.self) { Label($0, systemImage: "checkmark.seal.fill").foregroundStyle(.green).help("A verified copy is in this backup") }
             }
         }
         .font(.callout)

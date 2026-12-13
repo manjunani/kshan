@@ -228,6 +228,7 @@ struct RehearsalSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Rehearse with the Live director").font(.title2.bold())
+                HelpTip(term: .liveDirector)
                 Spacer()
                 Text(String(format: "%.0f / %.0f s", model.elapsed, model.targetS)).font(.title3.monospacedDigit())
             }
@@ -252,7 +253,7 @@ struct RehearsalSheet: View {
                 Label(model.faceState, systemImage: "face.smiling")
                 Label("\(model.words) words", systemImage: "waveform")
                 if model.elapsed > 5 {
-                    Label(String(format: "%.0f wpm", Double(model.words) / model.elapsed * 60), systemImage: "speedometer")
+                    Label(String(format: "%.0f words/min", Double(model.words) / model.elapsed * 60), systemImage: "speedometer")
                 }
                 Spacer()
             }.foregroundStyle(.secondary)
@@ -267,7 +268,7 @@ struct RehearsalSheet: View {
                         .buttonStyle(.borderedProminent).disabled(model.usingGoPro && app.camera == nil)
                 }
             }
-            Text("Cues are spoken through your Mac's sound output; AirPods work best. Nothing leaves this Mac.")
+            Text("Kshan speaks short tips (cues) while you talk, through your Mac's sound output. AirPods or other headphones work best. Nothing leaves this Mac.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding()

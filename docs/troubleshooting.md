@@ -28,7 +28,7 @@ Kshan writes errors it shows you, and any crash inside its core, to:
 Each line is `<time> [context] message`. To open it: in Finder press Shift-Command-G, paste
 `~/Library/Logs/Kshan`, and open `kshan.log` in TextEdit or Console.
 
-The Agent Link audit log is inside the app: Settings → Agent Link → **Audit log…** (see
+The Agent Link audit log is inside the app: **Agents** screen → **Request history (audit log)…** (see
 [Agent Link](agent-link.md)).
 
 ## Gatekeeper blocks the app
@@ -98,12 +98,13 @@ Read the message under **Back up** and the error lines in the report.
   Free space or choose another destination.
 - **"folder not found"**: the external drive is not connected, or the folder was moved or renamed.
   Connect the drive, or remove the destination and add it again.
-- **NAS (SMB)**: click **Test**. Check the share URL format `smb://host/share/folder`, the user name
+- **Network drive (NAS)**: click **Test**. Check the network address format `smb://host/share/folder`, the user name
   and password, and that the Mac and the NAS are on the same network. Try connecting in Finder
   (Go → Connect to Server) with the same URL.
-- **S3**: click **Test**. Check the endpoint (with `https://`), bucket, region and keys, and that the
+- **Cloud storage (S3)**: click **Test**. Check the server address (endpoint, with `https://`), bucket, region and keys, and that the
   key may list, read, write and delete objects in the bucket.
-- **"went offline, remaining clips stay pending"** or **"Pending N clips (offline)"**: the destination
+- **"went offline, remaining clips stay pending"** or **"N clips still to copy (cannot reach it right
+  now)"**: the destination
   could not be reached during the run. Nothing is lost. Run the backup again when it is back.
 - **Size or checksum mismatch**: a copy that does not read back the same as the camera file is not
   counted. Run the backup again. If it keeps happening on one destination, check that disk or the
@@ -145,7 +146,7 @@ built without VideoToolbox cannot export.
   few seconds when the connection is slow and raises it again after 30 steady seconds.
 - A failed platform restarts by itself after a short wait (1, 2, 5, 10, then 30 seconds). The other
   platforms keep streaming.
-- Click **Measure** before going live for a fresh plan. A wired connection is more stable than
+- Click **Measure speed** before going live for a fresh plan. A wired connection is more stable than
   Wi-Fi. Close other uploads (cloud sync, backups to S3) while streaming.
 - Watch the camera temperature on the Live screen. A hot camera can shut down mid-stream.
 - The incoming-connections prompt for ffmpeg applies here too: see
@@ -157,17 +158,17 @@ Use **Test sign-in** in Settings → Publishing accounts. It runs the whole sign
 whether it worked and why not.
 
 - **Nothing happens after approving in the browser**: Kshan waits up to 5 minutes for the browser to
-  come back to the callback URL (default `http://127.0.0.1:47863/callback`). Click **Sign in…**
+  come back to the sign-in return address (default `http://127.0.0.1:47863/callback`). Click **Sign in…**
   again and finish within that time. Browser extensions that block local addresses can get in the
   way.
-- **"port 47863 is already in use by another app"**: another program holds the callback port. Quit
-  it, or change **Callback port** in Settings → Publishing accounts, click **Save**, and register
-  the new callback URL in your X and Meta apps.
+- **"port 47863 is already in use by another app"**: another program holds the port. Quit it, or
+  change **Return address port** in Settings → Publishing accounts, click **Save**, and register
+  the new sign-in return address in your X and Meta apps.
 - **"redirect_uri_mismatch", "URL blocked" or a callback error**: the platform did not accept
-  Kshan's callback URL. For YouTube, make sure the OAuth client type is **Desktop app**. For
+  Kshan's sign-in return address (callback URL). For YouTube, make sure the OAuth client type is **Desktop app**. For
   Instagram (Meta) and X, the registered URL must match the one in Settings exactly: `http`, not
   `https`; `127.0.0.1`, not `localhost`; the same port; and `/callback` with no trailing slash. Use
-  the **Copy** button. See [Accounts setup](accounts-setup.md#the-callback-url).
+  the **Copy** button. See [Accounts setup](accounts-setup.md#the-sign-in-return-address-callback-url).
 - **X sign-in works but posting fails**: posting video through the X API needs a paid API plan.
 - **"access_denied" or missing permission**: add your account as a test user (Google) or app
   role (Meta), and check the app's permissions. See [Accounts setup](accounts-setup.md).
@@ -199,7 +200,7 @@ Hover over **Retry** or **Cancel** on a failed job to see its error, or check th
 
 ## Shot list cannot plan
 
-- **Plan shots** is disabled until an Anthropic API key is saved in **Settings → AI**.
+- **Plan shots** is disabled until a Claude key (Anthropic API key) is saved in **Settings → AI shot planning**.
 - Errors from the API (invalid key, no credit, rate limit) are shown under the scene box and written
   to the log.
 - **Check my clips** says there are no clips: download clips (Play full quality) or back them up to
@@ -224,9 +225,10 @@ Include:
 
 1. **What happened**: what you did, what you expected, and what happened instead.
 2. **Steps to reproduce**, numbered, starting from opening Kshan.
-3. **Kshan version**: Settings → About → Core version.
+3. **Kshan version**: Settings → About → Engine version.
 4. **Mac and macOS version**: for example "MacBook Air M2, macOS 15.2".
-5. **Camera model and firmware**: shown in the status bar, for example "HERO12 Black, firmware 2.30".
+5. **Camera model and camera software (firmware)**: shown in the status bar, for example
+   "HERO12 Black connected · Camera software 2.30".
    For imported clips, the camera or drone that made them.
 6. **The exact error text** shown in the app.
 7. **Log lines** from `~/Library/Logs/Kshan/kshan.log` around the time of the problem.

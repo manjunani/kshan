@@ -105,7 +105,7 @@ struct ShotListView: View {
         HSplitView {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Shot list").font(.title2.bold())
-                Text("Describe the day or the story. Claude plans the shots; your clips are checked on this Mac.")
+                Text("Describe the day or story you want to film. Claude, an AI, suggests a list of shots. Your clips are checked on this Mac only.")
                     .foregroundStyle(.secondary)
                 TextField("e.g. A morning boat ride on Ooty lake with friends", text: $model.scene, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(2...4)
@@ -113,7 +113,10 @@ struct ShotListView: View {
                     Button("Plan shots") { Task { await model.plan() } }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.scene.isEmpty || model.busy != nil || !hasAnthropicKey())
-                    if !hasAnthropicKey() { Text("Add your Anthropic API key in Settings → AI").font(.callout).foregroundStyle(.orange) }
+                    if !hasAnthropicKey() {
+                        Text("Add your Claude key in Settings → AI shot planning").font(.callout).foregroundStyle(.orange)
+                        HelpTip(term: .apiKey)
+                    }
                 }
                 if let b = model.busy { ProgressView(b, value: model.progress) }
                 if let m = model.message { Text(m).foregroundStyle(.secondary).textSelection(.enabled) }
@@ -135,10 +138,13 @@ struct ShotListView: View {
                             Text(plan.title).font(.title2.bold())
                             Spacer()
                             Button("Check my clips") { Task { await model.labelClips(backups: app.backups) } }.disabled(model.busy != nil)
+                                .help("Looks at the clips on this Mac and matches them to the planned shots")
                             Button("Arrange") { Task { await model.arrangePlan() } }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(model.busy != nil || !model.matches.contains { $0.clipPath != nil })
+                                .help("Joins the matched clips into one video, in the planned order")
                             Button(role: .destructive) { try? deletePlan(id: plan.id); model.selected = nil; model.load() } label: { Image(systemName: "trash") }
+                                .help("Delete this plan").accessibilityLabel("Delete this plan")
                         }
                         let covered = model.matches.filter { $0.clipPath != nil }.count
                         Text("\(covered) of \(plan.shots.count) shots covered").foregroundStyle(covered == plan.shots.count ? .green : .orange)

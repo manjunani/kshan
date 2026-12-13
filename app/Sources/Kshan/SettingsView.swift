@@ -10,33 +10,40 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Live: route") {
-                Picker("Route", selection: Binding(
+            Section("Live streaming: how it is sent") {
+                Picker("Send from", selection: Binding(
                     get: { settings?.route ?? "direct" },
                     set: { _ in })) {
-                    Text("Direct from Mac").tag("direct")
-                    Text("Cloud relay (coming later)").tag("relay").disabled(true)
+                    Text("Straight from this Mac").tag("direct")
+                    Text("Through a cloud server (coming later)").tag("relay").disabled(true)
                 }
                 .pickerStyle(.radioGroup)
-                Text("Direct sends one stream per platform from this Mac. A cloud relay, sending once and fanning out from a server, is planned.")
+                Text("This Mac sends a separate live stream to each site, so each one uses part of your upload speed. Sending once through a cloud server is planned.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             if let s = settings {
-                Section("Live: server URLs") {
+                Section {
                     LabeledContent("YouTube", value: s.youtubeServer)
-                    HStack {
-                        TextField("X server URL", text: $xServer, prompt: Text("rtmps://… from X Media Studio Producer"))
-                        Button("Save") { saveXServer() }.disabled(xServer == s.xServer)
-                    }
+                    LabeledContent {
+                        HStack {
+                            TextField("X server address", text: $xServer, prompt: Text("rtmps://… from X Media Studio Producer"))
+                                .labelsHidden()
+                            Button("Save") { saveXServer() }.disabled(xServer == s.xServer)
+                        }
+                    } label: { Text("X") }
+                } header: {
+                    TermLabel("Live streaming: server addresses", term: .streamURL)
                 }
             }
             AIKeySection()
             PublishAccountsSection()
             DownloadsSection()
             Section("About") {
-                LabeledContent("Core version", value: coreVersion())
+                LabeledContent("Engine version", value: coreVersion())
                 LabeledContent("Data folder", value: "~/Library/Application Support/Kshan")
-                LabeledContent("Secrets", value: "macOS Keychain, service io.github.manjunani.kshan")
+                LabeledContent {
+                    Text("Kept in your Mac's Keychain (io.github.manjunani.kshan)").textSelection(.enabled)
+                } label: { TermLabel("Passwords and keys", term: .keychain) }
                 HStack {
                     Button("Open-source licenses") { openDoc("THIRD_PARTY_NOTICES.md") }
                     Button("Privacy") { openDoc("privacy.md") }
@@ -74,16 +81,18 @@ struct AIKeySection: View {
     @State private var has = hasAnthropicKey()
     @State private var msg: String?
     var body: some View {
-        Section("AI") {
+        Section("AI shot planning") {
             HStack {
-                SecureField("Anthropic API key", text: $key, prompt: Text(has ? "Saved in Keychain — paste to replace" : "sk-ant-…"))
+                TermLabel("Claude key", term: .apiKey)
+                SecureField("Claude key (Anthropic API key)", text: $key, prompt: Text(has ? "Saved. Paste a new key to replace it" : "sk-ant-…"))
+                    .labelsHidden()
                 Button("Save") {
-                    do { try setAnthropicKey(key: key); key = ""; has = hasAnthropicKey(); msg = has ? "Saved in the Keychain." : "Removed." }
+                    do { try setAnthropicKey(key: key); key = ""; has = hasAnthropicKey(); msg = has ? "Saved in your Keychain." : "Removed." }
                     catch { msg = report("ai key", error) }
                 }.disabled(key.isEmpty)
                 if has { Button("Remove") { try? setAnthropicKey(key: ""); has = hasAnthropicKey(); msg = "Removed." } }
             }
-            Text("Used only by Shot list planning. Kshan sends your scene description, never audio or video. Live director, transcripts, eye contact and clip labels run on this Mac.")
+            Text("Only Shot list uses this key. Kshan sends Claude your scene description, never your audio or video. Everything else runs on this Mac.")
                 .font(.callout).foregroundStyle(.secondary)
             if let msg { Text(msg).font(.callout).foregroundStyle(.secondary) }
         }

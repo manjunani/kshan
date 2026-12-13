@@ -5,8 +5,10 @@ connect Kshan directly to your own accounts. This page explains each one, step b
 
 Every secret you enter (client secrets, sign-in tokens, stream keys, API keys, NAS passwords, S3
 secret keys) is stored only in the macOS Keychain, under Kshan's service name (shown in
-Settings → About → Secrets). Non-secret settings such as client IDs and server URLs are kept in
+Settings → About → Passwords and keys). Non-secret settings such as client IDs and server addresses are kept in
 `~/Library/Application Support/Kshan`. See [Where secrets are stored](#where-secrets-are-stored).
+
+New to these words? The [glossary](glossary.md) explains each term in plain English.
 
 Platform consoles change often. If a menu name below no longer matches, look for the closest option;
 the values Kshan needs stay the same.
@@ -32,10 +34,11 @@ code with PKCE).
 No time for setup? Skip it. Export a clip in **Edit & publish**, then use **Upload manually**. Kshan
 shows the file in Finder and opens the platform's upload page in your browser.
 
-### The callback URL
+### The sign-in return address (callback URL)
 
 After you approve access, the browser returns to a small local address on your Mac, where Kshan
-receives the result. The address is fixed, so you can register it once:
+receives the result. Kshan calls it the **Sign-in return address**; developer sites call it a
+callback URL or redirect URI. The address is fixed, so you can register it once:
 
 ```
 http://127.0.0.1:47863/callback
@@ -44,15 +47,15 @@ http://127.0.0.1:47863/callback
 - X and Meta (Instagram) compare this URL character for character. Register it exactly as shown.
   Use `127.0.0.1`, not `localhost`, and keep `http` and `/callback`.
 - YouTube (Desktop app client) accepts it without registering.
-- **Settings → Publishing accounts** shows the URL with a **Copy** button.
+- **Settings → Publishing accounts** shows it as **Sign-in return address**, with a **Copy** button.
 - If another app already uses port 47863, sign-in stops with an error that names the port. Change
-  **Callback port** in Settings → Publishing accounts, click **Save**, then register the new URL
+  **Return address port** in Settings → Publishing accounts, click **Save**, then register the new URL
   in your X and Meta apps. The port is stored in `publish.json`.
 
 ### Steps
 
 Each platform in **Settings → Publishing accounts** has a **Setup guide** with these steps, buttons
-that open the right console pages, and the callback URL.
+that open the right console pages, and the sign-in return address.
 
 1. In **Settings → Publishing accounts**, paste the platform's **Client ID** (and **Client secret**
    if the platform gave you one) and click **Save**.
@@ -148,7 +151,7 @@ A stream key lets anyone stream to your channel, so treat it like a password.
    **Save to Keychain**.
 
 Kshan streams to YouTube's secure server `rtmps://a.rtmps.youtube.com:443/live2` (shown in
-Settings → Live: server URLs).
+Settings → Live streaming: server addresses).
 
 ### Instagram Live
 
@@ -156,7 +159,8 @@ Instagram gives a new stream URL and key for each broadcast.
 
 1. On instagram.com, open **Live Producer** (Create → Live video) and set up the broadcast.
 2. Copy the **Stream URL** and **Stream key**.
-3. In Kshan's **Live** screen, turn on Instagram and paste both in **Instagram (this session only)**.
+3. In Kshan's **Live** screen, turn on Instagram and paste both in **Instagram (this session only)**:
+   the URL goes in **Server address (stream URL)**, the key in **Stream key**.
 
 Kshan keeps these in memory only and forgets them when the stream stops. Paste fresh ones each time.
 
@@ -167,33 +171,37 @@ Kshan keeps these in memory only and forgets them when the stream stops. Paste f
 3. In Kshan's **Live** screen, turn on X, paste the key in **X stream key** and click
    **Save to Keychain**.
 
-The X server URL is stored in `~/Library/Application Support/Kshan/live.json` (field `x_server`).
-This version of the app has no field to type it in, so Go Live fails with "no stream URL for x"
-until it is set there. With Kshan closed, set `x_server` to the RTMP URL (it must start with
-`rtmp://` or `rtmps://`). Settings → Live: server URLs shows the value Kshan uses.
+4. In **Settings → Live streaming: server addresses**, paste the **RTMP URL** in the **X** field and
+   click **Save**. It must start with `rtmp://` or `rtmps://`. Until it is set, Go Live fails with
+   "no stream URL for x".
+
+The X server address is stored in `~/Library/Application Support/Kshan/live.json` (field `x_server`).
 
 ## Anthropic API key
+
+Kshan calls this the **Claude key**: a secret code that lets Kshan use Claude, Anthropic's AI, on your account.
 
 Only **Shot list → Plan shots** uses it. Kshan sends the scene description you typed (text only) to
 Anthropic's Claude API with your key.
 
 1. Sign in to the Anthropic Console and set up billing for API use.
 2. Go to **API keys** and create a key. Copy it (it starts with `sk-ant-`).
-3. In Kshan, **Settings → AI**: paste the key and click **Save**.
+3. In Kshan, **Settings → AI shot planning**: paste the key in **Claude key** and click **Save**.
 
 **Remove** deletes the key from the Keychain. API use is billed to your Anthropic account.
 
 ## NAS (SMB)
 
-Back up to a network share on a NAS or another computer.
+Back up to a network drive: a storage box on your home or office network (a NAS), or a shared
+folder on another computer. SMB is the file-sharing language Macs and Windows PCs use on a network.
 
 1. On the NAS, create a shared folder (for example `Backups`) and a user that can write to it.
    Make sure SMB file sharing is on.
-2. In Kshan, **Backup → Add NAS (SMB)…**:
+2. In Kshan, **Backup → Add network drive (NAS)…**:
    - **Name:** anything, for example "Home NAS".
-   - **Share URL:** `smb://<host>/<share>/<optional sub folder>`, for example
+   - **Network address:** `smb://<host>/<share>/<optional sub folder>`, for example
      `smb://nas.local/Backups/GoPro`.
-   - **Username** and **Password** for that share. The password goes to the Keychain.
+   - **User name** and **Password** for that share. The password goes to the Keychain.
 3. Click **Add**, then **Test**.
 
 Kshan mounts the share with macOS (or reuses it if it is already mounted in Finder) and copies into
@@ -203,7 +211,8 @@ If the NAS is offline, its clips stay pending and are copied on the next backup.
 
 ## S3-compatible storage
 
-Any storage that speaks the S3 API works, for example Amazon S3, Backblaze B2, Cloudflare R2,
+Cloud storage is online storage you rent and reach over the internet. Any storage that speaks the
+S3 API (a common standard) works, for example Amazon S3, Backblaze B2, Cloudflare R2,
 Wasabi or a self-hosted MinIO.
 
 1. In your provider's console, create a **bucket** for the backups.
@@ -212,9 +221,10 @@ Wasabi or a self-hosted MinIO.
    **secret key**.
 3. Find the provider's **S3 endpoint URL** and **region** for the bucket. For example, Backblaze B2
    shows an endpoint like `https://s3.us-west-004.backblazeb2.com`.
-4. In Kshan, **Backup → Add S3 storage…**:
-   - **Name**, **Endpoint** (with `https://`), **Bucket**, **Region** (default `us-east-1`),
-   - **Path prefix** (default `gopro/`; clips go under this folder in the bucket),
+4. In Kshan, **Backup → Add cloud storage (S3)…**:
+   - **Name**, **Server address (endpoint)** (with `https://`), **Bucket**, **Region** (default
+     `us-east-1`),
+   - **Folder inside the bucket** (the prefix; default `gopro/`),
    - **Access key ID** and **Secret key** (the secret goes to the Keychain).
 5. Click **Add**, then **Test**.
 
@@ -223,7 +233,7 @@ upload resumes and skips the parts already sent. Provider storage and transfer f
 
 ## Where secrets are stored
 
-All of these live in the macOS Keychain under Kshan's service name (see Settings → About → Secrets).
+All of these live in the macOS Keychain under Kshan's service name (see Settings → About → Passwords and keys).
 To see or delete them, open **Keychain Access** and search for `kshan`.
 
 | Secret | Entered in |
@@ -231,8 +241,8 @@ To see or delete them, open **Keychain Access** and search for `kshan`.
 | YouTube, Instagram and X client secrets | Settings → Publishing accounts |
 | YouTube, Instagram and X sign-in tokens (access, refresh, expiry) | Created by Sign in…, deleted by Sign out |
 | YouTube and X stream keys | Live screen → Save to Keychain |
-| Anthropic API key | Settings → AI |
-| NAS passwords and S3 secret keys | Backup → Add NAS / Add S3 |
+| Anthropic API key (Claude key) | Settings → AI shot planning |
+| Network drive passwords and cloud storage secret keys | Backup → Add network drive (NAS) / Add cloud storage (S3) |
 
 Not stored anywhere: the Instagram Live stream key (memory only, for one session).
 
