@@ -8,5 +8,8 @@
 
 Requires a Mac with Apple silicon (M1 or later) and macOS 14 or later.
 
+Check the download is genuine (needs the GitHub CLI):
+`gh attestation verify Kshan-<version>.dmg -R manjunani/kshan`
+
 Changes: see [CHANGELOG.md](https://github.com/manjunani/kshan/blob/main/CHANGELOG.md).
 Source code for the bundled LGPL ffmpeg is attached to this release.

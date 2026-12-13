@@ -3,7 +3,7 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-13
 
 ### Added
 - Publishing setup guide in Settings → Publishing accounts: a numbered checklist per platform,
@@ -34,6 +34,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - The publish queue no longer deletes a source file kept in the exports folder after uploading it.
+
+### Security
+- Release builds carry a signed build provenance attestation (`gh attestation verify`), workflow
+  actions are pinned to commit hashes, and local build paths are stripped from the binaries.
 
 ## [0.1.0] - 2026-12-12
 
