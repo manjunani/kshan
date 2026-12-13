@@ -70,6 +70,7 @@ Internal names (`camhub_core`, `CamHubCore`, `CAMHUB_*`) keep the project's old 
 | `sources.rs` | Saved import folders. |
 | `djisrt.rs` | DJI `.SRT` flight log parser. |
 | `highlights.rs` | Highlight finder (motion, flight speed, audio level) and reels. |
+| `studio.rs` | Agent editing studio: edit plans (JSON), validation against the clips, render (trim and join) into `exports/studio`. |
 | `agentlink/` | `mod.rs` (switch, camera, snapshot source), `store.rs` (settings, approvals, audit), `approvals.rs` (blocking approval wait). |
 
 Tests live in `core/tests/` and use recorded camera responses in `core/tests/fixtures/` and local

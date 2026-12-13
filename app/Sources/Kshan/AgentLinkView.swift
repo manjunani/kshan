@@ -38,6 +38,13 @@ final class AgentLinkModel: ObservableObject {
 
     func loadAudit() { audit = (try? auditLog(limit: 200)) ?? [] }
 
+    /// Output files of edits agents rendered with approval (newest first), from the audit log.
+    var renderedEdits: [String] {
+        audit.filter { $0.tool == "render_edit" && $0.decision == "approved" && $0.note.hasPrefix("rendered ") }
+            .map { String($0.note.dropFirst("rendered ".count)) }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+    }
+
 }
 
 /// Approve / Deny prompt for agent requests, shown over the whole app.
@@ -74,7 +81,7 @@ struct AgentsView: View {
                 Toggle("Let my agents use Kshan", isOn: Binding(
                     get: { link.enabled },
                     set: { on in link.save(AgentLinkSettings(enabled: on)) }))
-                Text("Off by default. When on, any MCP client you run on this Mac (Claude Code, Claude Desktop, Cursor and others) can read camera status, clips and practice feedback. Snapshots and recordings always ask you first, and every request is logged.")
+                Text("Off by default. When on, any MCP client you run on this Mac (Claude Code, Claude Desktop, Cursor and others) can read camera status, clips and practice feedback, find highlights and propose edits. Snapshots, recordings and rendering an edit always ask you first, and every request is logged.")
                     .font(.callout).foregroundStyle(.secondary)
                 LabeledContent("MCP server") {
                     Text(Self.mcpPath).font(.callout.monospaced()).textSelection(.enabled)
@@ -100,10 +107,18 @@ struct AgentsView: View {
                 Text(link.pending.isEmpty ? "No requests waiting." : "\(link.pending.count) request(s) waiting for your approval (see the banner above).")
                     .foregroundStyle(.secondary)
                 Button("Audit log…") { link.loadAudit(); showAudit = true }
+                ForEach(link.renderedEdits.prefix(5), id: \.self) { path in
+                    HStack {
+                        Label((path as NSString).lastPathComponent, systemImage: "film")
+                        Spacer()
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                    }
+                }
                 if let m = link.message { Text(m).font(.callout).foregroundStyle(.secondary) }
             }
         }
         .formStyle(.grouped)
+        .onAppear { link.loadAudit() }
         .sheet(isPresented: $showAudit) { AuditSheet() }
     }
 

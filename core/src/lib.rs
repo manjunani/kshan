@@ -39,6 +39,9 @@ pub mod highlights;
 pub mod import;
 pub mod sources;
 
+// Agent editing studio (edit plans an agent proposes, rendered after approval)
+pub mod studio;
+
 pub use error::{CamError, Result};
 
 /// Library version, shown in the app's About box.
