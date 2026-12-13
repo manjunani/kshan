@@ -42,6 +42,9 @@ pub mod sources;
 // Agent editing studio (edit plans an agent proposes, rendered after approval)
 pub mod studio;
 
+// Agent crew: a shared video-job board for several agents working on one video
+pub mod crew;
+
 pub use error::{CamError, Result};
 
 /// Library version, shown in the app's About box.

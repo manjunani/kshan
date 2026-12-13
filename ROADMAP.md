@@ -17,6 +17,8 @@ What is planned for Kshan. Each item has a GitHub issue; comment there or open a
 - More MCP tools: import, backup, export, highlights and trim, all behind the same approvals.
 - Agent editing studio: agents propose a non-destructive edit plan (trim, reorder, captions, 9:16
   reframe, speed, music bed); you approve before anything renders or posts.
+- Agent crew: more roles (captions, thumbnail, music bed), custom role lists per job, and publishing
+  a job to Instagram and X as well as YouTube.
 
 ## Cameras
 

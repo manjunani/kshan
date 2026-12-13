@@ -4,8 +4,8 @@ Agent Link lets your own AI agents use Kshan's camera, with you in control. `ksh
 local MCP server (stdio), so any agent that speaks MCP can use it.
 
 - **Off by default.** Open the **Agents** screen in the sidebar and turn on **Let my agents use Kshan**. With the switch off every Agent Link action fails with "Agent Link is off".
-- **Approval.** `snapshot`, `record_clip` and `render_edit` wait for Approve or Deny in the app. No
-  answer within 60 seconds counts as a denial.
+- **Approval.** `snapshot`, `record_clip`, `render_edit` and `publish_video` wait for Approve or Deny
+  in the app. No answer within 60 seconds counts as a denial. Nothing is ever posted without a tap.
 - **Audit.** Every request is logged with time, caller, tool, decision and result size, and shown in
   the app.
 - **Storage.** Settings, pending approvals and the audit log are in
@@ -47,7 +47,14 @@ and Cursor (`~/.cursor/mcp.json`):
 | `record_clip {seconds}` | yes | records 1 to 60 seconds, returns the new clip name |
 | `find_highlights {path}` | no | best moments of a local clip: start, end, score and reason (JSON text) |
 | `propose_edit {plan}` | no | the checked edit plan with its total duration, or the list of problems; renders nothing |
-| `render_edit {plan}` | yes | renders the plan into a new MP4 in Kshan's exports folder, returns its path |
+| `render_edit {plan}` or `{job_id}` | yes | renders the plan (or a video job's editor plan) into a new MP4 in Kshan's exports folder, returns its path |
+| `start_video_job {prompt, clips?, aspect?}` | no | a new video job with one open task per role (JSON text) |
+| `get_video_job {job_id}` | no | the job: version, each role's status, agent and result, render and upload state |
+| `claim_task {job_id, role, agent}` | no | the job after the claim, or a claim conflict |
+| `submit_task {job_id, role, agent, result, expected_version}` | no | the job after the submit, or a version conflict |
+| `publish_video {job_id, privacy?}` | yes | uploads the job's rendered edit to YouTube, returns the video URL |
+
+The server also offers one MCP prompt, `one_prompt_video` (see below).
 
 The caller shown in the prompt and the audit log is the MCP client's `clientInfo.name`, marked
 "(self-reported)" because it is not verified. Keep the Kshan app open: it shows the prompts.
@@ -91,7 +98,79 @@ Rendered edits appear under **Activity** on the Agents screen.
 Environment overrides: `CAMHUB_DATA_DIR` (must match the app), `CAMHUB_CAMERA_URL` (fixed camera
 address, for example `http://172.2X.1YZ.51:8080`), `CAMHUB_APPROVAL_TIMEOUT_S` (default 60).
 
+## One prompt, many agents
+
+You type one request. Your agent client splits it across several agents that work at the same time.
+Kshan keeps the shared state and the safety gates. You still approve the render and the upload.
+
+Kshan does not run agents itself. Your agent client (Claude Code, Claude Desktop, Cursor and others)
+starts them, with your own subscription or keys.
+
+### The video job
+
+`start_video_job` creates a job. A job holds your prompt, the clips, the aspect and one task per role:
+
+| Role | Does | Submits |
+|---|---|---|
+| `scout` | runs `find_highlights` on each clip | `{"highlights": [...]}` |
+| `editor` | builds an edit plan from the highlights | `{"plan": <edit plan>, "notes": "..."}` |
+| `writer` | writes the YouTube text | `{"title": "...", "description": "...", "tags": ["..."]}` |
+| `reviewer` | checks the plan and the text against the prompt | `{"passed": true, "notes": "..."}` |
+
+The rules:
+
+- An agent calls `claim_task` with its own name before it works on a role.
+- A claim held by another agent blocks the role for 15 minutes. After that the claim is stale and
+  another agent may take the role over.
+- Every change raises the job's `version`. `submit_task` must pass the version the agent last read.
+  If another agent wrote first, the submit fails with a version conflict. The agent then calls
+  `get_video_job` and submits again. Two agents never overwrite each other.
+- The editor's plan is checked against the clips on disk before it is saved.
+- The reviewer can submit only after the editor and the writer. A new plan or new text reopens the
+  review.
+- The title is at most 100 characters. Tags are single words and are added to the description as
+  hashtags.
+
+### Render and upload
+
+1. `render_edit {"job_id": "..."}` renders the editor's plan. You approve it in the app.
+2. `publish_video {"job_id": "...", "privacy": "private"}` uploads the rendered file to YouTube. It
+   is refused when the reviewer has not passed the job, when nothing is rendered, or when the plan
+   changed after rendering. The approval card shows the title, the privacy and the file. Privacy is
+   `private` (the default), `unlisted` or `public`.
+
+The upload uses the normal publish queue and your YouTube sign-in from the **Publish** screen. Only
+that one upload runs; other queued jobs are not started. The rendered file stays in the exports
+folder. Each attempt (refused, denied, expired, uploaded or failed) is in the audit log. There is no
+way to publish without your tap.
+
+The **Agents** screen lists video jobs with each role's status and agent name, the rendered edit and
+the YouTube link.
+
+macOS may ask once whether `kshan-mcp` may read Kshan's YouTube sign-in from the Keychain. Allow it
+to publish from an agent.
+
+### Example
+
+In Claude Code, with Kshan connected, use the prompt from the slash menu (`/mcp__kshan__one_prompt_video`)
+or just ask:
+
+> Make a 45-second 16:9 recap of today's ride from /Users/me/Movies/GX010042.MP4 and
+> /Users/me/Movies/GX010043.MP4. Upbeat, no music. Put it on YouTube as unlisted.
+
+The agent client then:
+
+1. starts a video job;
+2. runs a scout, an editor and a writer in parallel, each claiming its role;
+3. runs a reviewer once the plan and the text are in, and loops back on a fail;
+4. calls `render_edit` (you tap Approve);
+5. calls `publish_video` with `unlisted` (you tap Approve) and reports the link.
+
+Jobs are stored as JSON in `<data folder>/crew/`, one file per job. Writes are atomic (temp file
+plus rename, under a file lock).
+
 ## Tests
 
-`cargo test -p camhub_core --test mcp --test agentlink --test mcp_studio --test studio` runs offline
-against a fake camera. The rendering parts need `ffmpeg` (Homebrew's works) and are skipped without it.
+`cargo test -p camhub_core --test mcp --test agentlink --test mcp_studio --test studio --test crew
+--test crew_publish --test mcp_crew` runs offline against a fake camera and a mock YouTube server on
+127.0.0.1. Nothing is uploaded for real. The rendering parts need `ffmpeg` (Homebrew's works) and are skipped without it.

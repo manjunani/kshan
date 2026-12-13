@@ -2903,6 +2903,73 @@ public func FfiConverterTypeClipSource_lift(_ buf: RustBuffer) throws -> ClipSou
 }
 
 
+/**
+ * A task as the app shows it.
+ */
+public struct CrewTaskView: Equatable, Hashable {
+    public var role: String
+    /**
+     * "open", "claimed", "stale" (claim older than 15 minutes) or "done".
+     */
+    public var status: String
+    public var agent: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(role: String, 
+        /**
+         * "open", "claimed", "stale" (claim older than 15 minutes) or "done".
+         */status: String, agent: String?) {
+        self.role = role
+        self.status = status
+        self.agent = agent
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CrewTaskView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCrewTaskView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CrewTaskView {
+        return
+            try CrewTaskView(
+                role: FfiConverterString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                agent: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CrewTaskView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterOptionString.write(value.agent, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCrewTaskView_lift(_ buf: RustBuffer) throws -> CrewTaskView {
+    return try FfiConverterTypeCrewTaskView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCrewTaskView_lower(_ value: CrewTaskView) -> RustBuffer {
+    return FfiConverterTypeCrewTaskView.lower(value)
+}
+
+
 public struct Cue: Equatable, Hashable {
     public var kind: CueKind
     public var text: String
@@ -5336,6 +5403,105 @@ public func FfiConverterTypeTimedWord_lift(_ buf: RustBuffer) throws -> TimedWor
 }
 
 
+/**
+ * A video job as the app shows it on the Agents screen.
+ */
+public struct VideoJobView: Equatable, Hashable {
+    public var id: String
+    public var prompt: String
+    public var createdAt: Int64
+    public var updatedAt: Int64
+    public var version: UInt64
+    public var tasks: [CrewTaskView]
+    public var reviewPassed: Bool
+    public var renderedPath: String?
+    /**
+     * "uploading", "done" or "failed".
+     */
+    public var publishStatus: String?
+    public var publishUrl: String?
+    public var publishError: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, prompt: String, createdAt: Int64, updatedAt: Int64, version: UInt64, tasks: [CrewTaskView], reviewPassed: Bool, renderedPath: String?, 
+        /**
+         * "uploading", "done" or "failed".
+         */publishStatus: String?, publishUrl: String?, publishError: String?) {
+        self.id = id
+        self.prompt = prompt
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.version = version
+        self.tasks = tasks
+        self.reviewPassed = reviewPassed
+        self.renderedPath = renderedPath
+        self.publishStatus = publishStatus
+        self.publishUrl = publishUrl
+        self.publishError = publishError
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VideoJobView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoJobView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoJobView {
+        return
+            try VideoJobView(
+                id: FfiConverterString.read(from: &buf), 
+                prompt: FfiConverterString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf), 
+                version: FfiConverterUInt64.read(from: &buf), 
+                tasks: FfiConverterSequenceTypeCrewTaskView.read(from: &buf), 
+                reviewPassed: FfiConverterBool.read(from: &buf), 
+                renderedPath: FfiConverterOptionString.read(from: &buf), 
+                publishStatus: FfiConverterOptionString.read(from: &buf), 
+                publishUrl: FfiConverterOptionString.read(from: &buf), 
+                publishError: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VideoJobView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.prompt, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+        FfiConverterUInt64.write(value.version, into: &buf)
+        FfiConverterSequenceTypeCrewTaskView.write(value.tasks, into: &buf)
+        FfiConverterBool.write(value.reviewPassed, into: &buf)
+        FfiConverterOptionString.write(value.renderedPath, into: &buf)
+        FfiConverterOptionString.write(value.publishStatus, into: &buf)
+        FfiConverterOptionString.write(value.publishUrl, into: &buf)
+        FfiConverterOptionString.write(value.publishError, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoJobView_lift(_ buf: RustBuffer) throws -> VideoJobView {
+    return try FfiConverterTypeVideoJobView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVideoJobView_lower(_ value: VideoJobView) -> RustBuffer {
+    return FfiConverterTypeVideoJobView.lower(value)
+}
+
+
 public 
 enum CamError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -6688,6 +6854,31 @@ fileprivate struct FfiConverterSequenceTypeClipSource: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeCrewTaskView: FfiConverterRustBuffer {
+    typealias SwiftType = [CrewTaskView]
+
+    public static func write(_ value: [CrewTaskView], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCrewTaskView.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CrewTaskView] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CrewTaskView]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCrewTaskView.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeCue: FfiConverterRustBuffer {
     typealias SwiftType = [Cue]
 
@@ -7188,6 +7379,31 @@ fileprivate struct FfiConverterSequenceTypeTimedWord: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeVideoJobView: FfiConverterRustBuffer {
+    typealias SwiftType = [VideoJobView]
+
+    public static func write(_ value: [VideoJobView], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeVideoJobView.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [VideoJobView] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [VideoJobView]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeVideoJobView.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePlatform: FfiConverterRustBuffer {
     typealias SwiftType = [Platform]
 
@@ -7516,6 +7732,17 @@ public func saveTake(sourcePath: String, durationS: Double, transcript: String, 
         FfiConverterDouble.lower(durationS),
         FfiConverterString.lower(transcript),
         FfiConverterTypeSpeechStats_lower(stats),uniffiCallStatus
+    )
+})
+}
+/**
+ * The newest `limit` video jobs, for the Agents screen.
+ */
+public func listVideoJobs(limit: UInt32)throws  -> [VideoJobView]  {
+    return try  FfiConverterSequenceTypeVideoJobView.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_list_video_jobs(
+        FfiConverterUInt32.lower(limit),uniffiCallStatus
     )
 })
 }
@@ -8108,6 +8335,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_save_take() != 16634) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_list_video_jobs() != 18217) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_read_flight_log() != 34220) {

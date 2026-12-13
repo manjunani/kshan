@@ -10,6 +10,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
   finds the best moments in local clips, proposes a non-destructive edit plan (16:9 or 9:16, up to 20
   segments and 10 minutes), and Kshan renders it into the exports folder only after you approve.
 - Agents screen lists recently rendered edits with Show in Finder.
+- Agent crew: one prompt, many agents, ending in a YouTube upload. New Agent Link tools
+  `start_video_job`, `get_video_job`, `claim_task`, `submit_task` and `publish_video`, plus the MCP
+  prompt `one_prompt_video`. Your agent client runs a scout, an editor, a writer and a reviewer in
+  parallel on one shared video job. Claims go stale after 15 minutes; every write checks the job's
+  version, so agents never overwrite each other. `publish_video` uploads the rendered edit through
+  the publish queue only after the reviewer passed it and you tap Approve (private by default).
+- `render_edit` accepts a `job_id` to render that job's editor plan.
+- Agents screen shows video jobs with each role's status and agent name.
+
+### Fixed
+- The publish queue no longer deletes a source file kept in the exports folder after uploading it.
 
 ## [0.1.0] - 2026-12-12
 

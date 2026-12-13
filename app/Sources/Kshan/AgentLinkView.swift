@@ -9,6 +9,8 @@ final class AgentLinkModel: ObservableObject {
     @Published var settings: AgentLinkSettings?
     @Published var pending: [ApprovalRequest] = []
     @Published var audit: [AuditEntry] = []
+    /// Video jobs agents are working on together (newest first).
+    @Published var jobs: [VideoJobView] = []
     @Published var message: String?
     private var timer: Timer?
 
@@ -29,6 +31,8 @@ final class AgentLinkModel: ObservableObject {
     /// Shows approval prompts for requests from the MCP server.
     private func poll() {
         pending = ((try? pendingApprovals()) ?? []).filter { $0.status == "pending" }
+        let latest = (try? listVideoJobs(limit: 10)) ?? []
+        if latest != jobs { jobs = latest }
     }
 
     func decide(_ r: ApprovalRequest, _ approve: Bool) {
@@ -81,7 +85,7 @@ struct AgentsView: View {
                 Toggle("Let my agents use Kshan", isOn: Binding(
                     get: { link.enabled },
                     set: { on in link.save(AgentLinkSettings(enabled: on)) }))
-                Text("Off by default. When on, any MCP client you run on this Mac (Claude Code, Claude Desktop, Cursor and others) can read camera status, clips and practice feedback, find highlights and propose edits. Snapshots, recordings and rendering an edit always ask you first, and every request is logged.")
+                Text("Off by default. When on, any MCP client you run on this Mac (Claude Code, Claude Desktop, Cursor and others) can read camera status, clips and practice feedback, find highlights and propose edits. Several agents can share one video job. Snapshots, recordings, rendering an edit and uploading to YouTube always ask you first, and every request is logged.")
                     .font(.callout).foregroundStyle(.secondary)
                 LabeledContent("MCP server") {
                     Text(Self.mcpPath).font(.callout.monospaced()).textSelection(.enabled)
@@ -101,6 +105,11 @@ struct AgentsView: View {
                             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
                     }
                     .padding(.vertical, 4)
+                }
+            }
+            if !link.jobs.isEmpty {
+                Section("Video jobs") {
+                    ForEach(link.jobs, id: \.id) { job in VideoJobRow(job: job) }
                 }
             }
             Section("Activity") {
@@ -147,6 +156,66 @@ struct AgentsView: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(c.text, forType: .string)
         copied = c.name
+    }
+}
+
+/// One video job: the prompt, each role's status and agent, and the upload.
+struct VideoJobRow: View {
+    let job: VideoJobView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(job.prompt).lineLimit(2)
+            HStack(spacing: 8) {
+                ForEach(job.tasks, id: \.role) { t in
+                    Label {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(t.role.capitalized).font(.caption.bold())
+                            Text(t.agent.map { "\(t.status) · \($0)" } ?? t.status).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: Self.icon(t.status)).foregroundStyle(Self.color(t.status))
+                    }
+                    .padding(6)
+                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            HStack {
+                if job.reviewPassed { Label("Review passed", systemImage: "checkmark.seal").font(.caption) }
+                if let path = job.renderedPath {
+                    Button("Show edit") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                        .font(.caption)
+                }
+                Spacer()
+                switch job.publishStatus {
+                case "done":
+                    if let u = job.publishUrl, let url = URL(string: u) { Link("On YouTube", destination: url).font(.caption) }
+                case "uploading": Text("Uploading to YouTube…").font(.caption).foregroundStyle(.secondary)
+                case "failed": Text("Upload failed: \(job.publishError ?? "")").font(.caption).foregroundStyle(.orange).lineLimit(1)
+                default: EmptyView()
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    static func icon(_ status: String) -> String {
+        switch status {
+        case "done": return "checkmark.circle.fill"
+        case "claimed": return "person.crop.circle.badge.clock"
+        case "stale": return "exclamationmark.circle"
+        default: return "circle"
+        }
+    }
+
+    static func color(_ status: String) -> Color {
+        switch status {
+        case "done": return .green
+        case "claimed": return .blue
+        case "stale": return .orange
+        default: return .secondary
+        }
     }
 }
 
