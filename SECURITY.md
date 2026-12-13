@@ -23,6 +23,35 @@ Include what you found, how to reproduce it, and the Kshan version. You should g
 within 7 days. Once a fix is released you will be credited in the release notes, unless you prefer
 not to be.
 
+## Check that a download is genuine
+
+Every release is built by GitHub Actions on a clean GitHub runner, never on a personal machine.
+Each release has two checks you can run yourself:
+
+1. **Checksum.** Compare the DMG with its `.sha256` file:
+
+   ```bash
+   shasum -a 256 -c Kshan-<version>.dmg.sha256
+   ```
+
+2. **Build provenance.** GitHub signs a record that the DMG was built by this repository's
+   release workflow from a specific commit. Check it with the GitHub CLI:
+
+   ```bash
+   gh attestation verify Kshan-<version>.dmg -R manjunani/kshan
+   ```
+
+   If this fails, do not open the file. Releases from v0.1.1 onward carry this record.
+
+How the build is protected:
+
+- Workflow actions are pinned to exact commit hashes, so a changed third-party action cannot
+  change the build. Dependabot proposes updates as pull requests.
+- `main` only changes through pull requests that pass CI.
+- Signing keys live only in GitHub's encrypted repository secrets and are used only by the release
+  workflow.
+- Workflows get the least permissions they need.
+
 ## In scope
 
 - Ways for an agent or another local process to use `kshan-mcp` tools that need approval

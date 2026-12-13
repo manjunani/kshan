@@ -155,6 +155,8 @@ Releases are built by `.github/workflows/release.yml` on a clean `macos-15` runn
    - creates the GitHub Release `v<version>` with `.github/release-notes.md` as notes, if it does
      not exist, and attaches the DMG, the checksum and the exact FFmpeg source tarball (for the LGPL
      source offer).
+   - signs a build provenance attestation for the DMG and the FFmpeg source, so anyone can run
+     `gh attestation verify Kshan-<version>.dmg -R manjunani/kshan`.
 
 You can also run the workflow by hand from the Actions tab with a tag name; that creates a draft
 release.
