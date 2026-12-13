@@ -15,10 +15,18 @@ What is planned for Kshan. Each item has a GitHub issue; comment there or open a
 ## Bring your own agent
 
 - More MCP tools: import, backup, export, highlights and trim, all behind the same approvals.
-- Agent editing studio: agents propose a non-destructive edit plan (trim, reorder, captions, 9:16
-  reframe, speed, music bed); you approve before anything renders or posts.
+- Agent editing studio: more edit steps (captions, speed, music bed) on top of today's trim, reorder
+  and 9:16 reframe.
 - Agent crew: more roles (captions, thumbnail, music bed), custom role lists per job, and publishing
   a job to Instagram and X as well as YouTube.
+
+## Storage and backup
+
+- Back up from an SD card reader or a drone without the camera connected.
+- Folder rules for backups (by date, trip or camera).
+- Native Google Drive, Dropbox and OneDrive destinations.
+- SFTP and WebDAV destinations.
+- Stream clips from the camera straight to the destination, without a stop on the Mac.
 
 ## Cameras
 
@@ -34,7 +42,8 @@ testing and sharing sample files ([camera support request](https://github.com/ma
 ## Editing and publishing
 
 - Captions from the on-device transcript: burned in or as SRT, styled for Reels and Shorts.
-- Publishing without your own developer apps for YouTube, Instagram and X.
+- Publishing without your own developer apps (a shared, verified sign-in). Later, once enough people
+  use publishing; today each user signs in with their own free developer app.
 - Live: a cloud relay option (one upload, the server fans out to every platform).
 
 ## Practice coach
@@ -48,6 +57,15 @@ testing and sharing sample files ([camera support request](https://github.com/ma
 
 ## Quality
 
+- Keep live stream keys off the ffmpeg command line.
+
 - Opt-in crash and issue reports (no clips, no transcripts, no personal data).
 - Performance checks: scrubbing under 200 ms, no dropped frames at 4K, bitrate drop within 5 seconds
   on a slow network.
+
+## Done recently
+
+- 0.1.2: plain language on every screen, help tips and a glossary.
+- 0.1.1: Agents screen with copy-paste setup, agent editing studio, one prompt for many agents with
+  YouTube upload after your approval, fixed sign-in return address with a setup guide, Upload manually,
+  build provenance.
