@@ -298,6 +298,31 @@ impl PublishQueue {
         }
     }
 
+    /// Runs one job and nothing else (other queued jobs stay queued), then returns it. A failed
+    /// upload is marked failed and returned with its error; a paused one keeps its state.
+    pub fn run_job(&self, id: i64, sink: &dyn ProgressSink) -> Result<PublishJob> {
+        let row = self.load(id)?.ok_or_else(|| CamError::Other { msg: format!("no publish job {id}") })?;
+        if !row.status.is_finished() {
+            match self.process(id, sink) {
+                Ok(()) => {}
+                Err(e) if is_stopped(&e) => {
+                    self.cancelled.lock().unwrap().remove(&id);
+                }
+                Err(e) => {
+                    log::warn!("publish job {id} failed: {e}");
+                    self.exec(
+                        "UPDATE jobs SET status = 'failed', error = ?1, updated_at = ?2 WHERE id = ?3",
+                        params![e.to_string(), ts(), id],
+                    )?;
+                }
+            }
+        }
+        self.list_jobs()?
+            .into_iter()
+            .find(|j| j.id == id)
+            .ok_or_else(|| CamError::Other { msg: format!("no publish job {id}") })
+    }
+
     fn exports_dir(&self) -> PathBuf {
         self.env.data_dir.join("exports")
     }
@@ -374,8 +399,9 @@ impl PublishQueue {
                 bytes_sent = total_bytes, updated_at = ?3 WHERE id = ?4",
             params![published.remote_id, published.url, ts(), id],
         )?;
-        // Remove our own export file once published.
-        if path.starts_with(self.exports_dir()) {
+        // Remove our own export file once published (never the source itself, which may be a
+        // rendered edit kept in the exports folder).
+        if path.starts_with(self.exports_dir()) && path != Path::new(&row.source) {
             let _ = std::fs::remove_file(&path);
         }
         Ok(())

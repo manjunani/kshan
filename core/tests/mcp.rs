@@ -94,7 +94,10 @@ fn mcp_server_tools_approvals_and_audit() {
     names.sort();
     assert_eq!(
         names,
-        ["camera_status", "find_highlights", "latest_take_feedback", "list_clips", "propose_edit", "record_clip", "render_edit", "snapshot"]
+        [
+            "camera_status", "claim_task", "find_highlights", "get_video_job", "latest_take_feedback", "list_clips",
+            "propose_edit", "publish_video", "record_clip", "render_edit", "snapshot", "start_video_job", "submit_task"
+        ]
     );
 
     let st = s.call(4, "tools/call", json!({ "name": "camera_status", "arguments": {} }));
