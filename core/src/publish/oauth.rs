@@ -5,7 +5,7 @@
 //! `access_token` refreshes automatically when the token is about to expire.
 
 use super::http::{with_query, Body, Http};
-use super::{account, load_client_config, Endpoints, PublishPlatform, PublishEnv, SecretStore};
+use super::{account, callback_url, load_callback_port, load_client_config, Endpoints, PublishPlatform, PublishEnv, SecretStore};
 use crate::error::{CamError, Result};
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -28,6 +28,46 @@ struct Pending {
     verifier: String,
     state: String,
     redirect_uri: String,
+    port: u16,
+    attempt: u64,
+}
+
+/// Latest sign-in attempt per callback port. A newer `begin_sign_in` on the same port makes an
+/// older `complete_sign_in` stop waiting, so a retry is never blocked by an abandoned attempt.
+fn attempts() -> &'static Mutex<HashMap<u16, u64>> {
+    static A: std::sync::OnceLock<Mutex<HashMap<u16, u64>>> = std::sync::OnceLock::new();
+    A.get_or_init(Default::default)
+}
+
+fn is_current(port: u16, attempt: u64) -> bool {
+    attempts().lock().unwrap().get(&port) == Some(&attempt)
+}
+
+/// Message for a callback port that another app holds.
+pub fn port_busy_message(port: u16) -> String {
+    format!(
+        "port {port} is already in use by another app, so the sign-in callback cannot start. \
+         Quit the app using port {port}, or change the callback port in Settings > Publishing accounts \
+         and register the new callback URL in your developer app."
+    )
+}
+
+/// Binds the loopback callback on `port`. Waits briefly for an older attempt of this app to let
+/// go of the port; then fails with a message that names the port.
+fn bind_callback(p: PublishPlatform, port: u16) -> Result<TcpListener> {
+    let deadline = Instant::now() + Duration::from_millis(600);
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(l) => return Ok(l),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                if Instant::now() > deadline {
+                    return Err(auth_err(p, port_busy_message(port)));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(auth_err(p, format!("cannot open the sign-in callback on port {port}: {e}"))),
+        }
+    }
 }
 
 fn pending() -> &'static Mutex<HashMap<PublishPlatform, Pending>> {
@@ -100,15 +140,23 @@ pub fn build_auth_url(
 
 pub fn begin_sign_in_with(env: &PublishEnv, p: PublishPlatform) -> Result<SignInStart> {
     let (client_id, _) = load_client_config(&env.data_dir, env.store.as_ref(), p)?;
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    let port = listener.local_addr()?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+    let port = load_callback_port(&env.data_dir)?;
+    // Supersede any earlier attempt on this port (any platform) and drop its listener.
+    let attempt = {
+        let mut a = attempts().lock().unwrap();
+        let n = a.get(&port).copied().unwrap_or(0) + 1;
+        a.insert(port, n);
+        n
+    };
+    pending().lock().unwrap().retain(|_, v| v.port != port);
+    let listener = bind_callback(p, port)?;
+    let redirect_uri = callback_url(port);
     let verifier = random_string(64);
     let state = random_string(32);
     let auth_url = build_auth_url(&env.endpoints, p, &client_id, &redirect_uri, &state, &verifier)?;
     pending().lock().unwrap().insert(
         p,
-        Pending { listener, verifier, state: state.clone(), redirect_uri },
+        Pending { listener, verifier, state: state.clone(), redirect_uri, port, attempt },
     );
     Ok(SignInStart { auth_url, state })
 }
@@ -173,6 +221,9 @@ pub fn complete_sign_in_with(env: &PublishEnv, p: PublishPlatform, timeout: Dura
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if !is_current(pend.port, pend.attempt) {
+                    return Err(auth_err(p, "sign-in was restarted"));
+                }
                 if Instant::now() > deadline {
                     return Err(auth_err(p, "timed out waiting for the browser"));
                 }

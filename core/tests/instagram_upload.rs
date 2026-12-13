@@ -5,7 +5,7 @@ mod support;
 
 use camhub_core::publish::instagram::{self, InstagramClient};
 use camhub_core::publish::oauth::{begin_sign_in_with, build_auth_url, complete_sign_in_with};
-use camhub_core::publish::{account, save_client_config, Endpoints, NoObserver, PublishPlatform, SecretStore};
+use camhub_core::publish::{account, save_callback_port, save_client_config, Endpoints, NoObserver, PublishPlatform, SecretStore};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -58,6 +58,9 @@ fn sign_in_exchanges_code_and_finds_ig_account() {
     let dir = support::data_dir();
     let (env, store) = support::test_env(&mock.url, dir.path());
     save_client_config(&env.data_dir, store.as_ref(), PublishPlatform::Instagram, "app1", Some("sec")).unwrap();
+    // A free port, so this test never depends on the default port being free.
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    save_callback_port(&env.data_dir, free).unwrap();
     let start = begin_sign_in_with(&env, PublishPlatform::Instagram).unwrap();
     let u = url::Url::parse(&start.auth_url).unwrap();
     let redirect = u.query_pairs().find(|(k, _)| k == "redirect_uri").unwrap().1.into_owned();

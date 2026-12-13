@@ -10,6 +10,15 @@ PROFILE="${PROFILE:-release}"
 cd "$ROOT"
 
 FLAG=""; [ "$PROFILE" = "release" ] && FLAG="--release"
+if [ "$PROFILE" = "release" ]; then
+  # Keep local build paths out of the binaries, like the release workflow does. Appended to any
+  # RUSTFLAGS already set. rustc applies the last matching prefix, so the more specific $ROOT
+  # comes after $HOME.
+  case "${RUSTFLAGS:-}" in
+    *"--remap-path-prefix=$ROOT="*) ;;
+    *) export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$HOME=~ --remap-path-prefix=$ROOT=." ;;
+  esac
+fi
 cargo build -p camhub_core $FLAG
 cargo build -p uniffi-bindgen
 

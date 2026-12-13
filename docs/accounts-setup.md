@@ -24,17 +24,42 @@ the values Kshan needs stay the same.
 ## How sign-in works
 
 Publishing uses your own developer app on each platform, so uploads go from your Mac straight to
-the platform. Kshan signs in with OAuth 2.0 (authorization code with PKCE):
+the platform. Kshan has no shared app, key or server. It signs in with OAuth 2.0 (authorization
+code with PKCE).
+
+No time for setup? Skip it. Export a clip in **Edit & publish**, then use **Upload manually**. Kshan
+shows the file in Finder and opens the platform's upload page in your browser.
+
+### The callback URL
+
+After you approve access, the browser returns to a small local address on your Mac, where Kshan
+receives the result. The address is fixed, so you can register it once:
+
+```
+http://127.0.0.1:47863/callback
+```
+
+- X and Meta (Instagram) compare this URL character for character. Register it exactly as shown.
+  Use `127.0.0.1`, not `localhost`, and keep `http` and `/callback`.
+- YouTube (Desktop app client) accepts it without registering.
+- **Settings → Publishing accounts** shows the URL with a **Copy** button.
+- If another app already uses port 47863, sign-in stops with an error that names the port. Change
+  **Callback port** in Settings → Publishing accounts, click **Save**, then register the new URL
+  in your X and Meta apps. The port is stored in `publish.json`.
+
+### Steps
+
+Each platform in **Settings → Publishing accounts** has a **Setup guide** with these steps, buttons
+that open the right console pages, and the callback URL.
 
 1. In **Settings → Publishing accounts**, paste the platform's **Client ID** (and **Client secret**
    if the platform gave you one) and click **Save**.
 2. Click **Sign in…**. Kshan opens the platform's own sign-in page in your browser.
-3. Approve access. The browser returns to a small local address on your Mac,
-   `http://127.0.0.1:<port>/callback`, where Kshan receives the result. The port is picked anew at
-   each sign-in. You have 5 minutes to finish.
+3. Approve access. The browser returns to the callback URL above. You have 5 minutes to finish.
 4. The row shows **Signed in**. Tokens refresh on their own when they expire.
 
-**Sign out** deletes the tokens from the Keychain.
+**Test sign-in** runs the same sign-in and then says clearly whether it worked, with the reason if
+it did not. **Sign out** deletes the tokens from the Keychain.
 
 ## YouTube
 
@@ -48,7 +73,7 @@ You need a Google account with a YouTube channel and a Google Cloud project.
    - While the app is in **Testing**, add your own Google account under **Test users**.
 4. Go to **APIs & Services → Credentials → Create credentials → OAuth client ID**.
    - Application type: **Desktop app**. Give it a name and click **Create**.
-   - Desktop clients accept the loopback address Kshan uses, so you do not need to enter a
+   - Desktop clients accept Kshan's callback URL as it is, so you do not need to enter a
      redirect URI.
 5. Copy the **Client ID** and **Client secret**.
 6. In Kshan, **Settings → Publishing accounts → YouTube**: paste both, click **Save**, then
@@ -70,7 +95,9 @@ a **Facebook Page**. Kshan signs in through Facebook Login for Business and publ
    link it to a Facebook Page you manage.
 2. Open Meta for Developers and create an app. Choose the use case or type that offers
    **Facebook Login for Business** and Instagram publishing.
-3. Add the **Facebook Login for Business** and **Instagram** products to the app.
+3. Add the **Facebook Login for Business** and **Instagram** products to the app. In
+   **Facebook Login for Business → Settings**, add `http://127.0.0.1:47863/callback` under
+   **Valid OAuth Redirect URIs** and save.
 4. Make sure the app can request these permissions: `instagram_basic`,
    `instagram_content_publish`, `pages_show_list` and `business_management`. While the app is in
    development mode, add your own Facebook account as an app admin, developer or tester.
@@ -81,19 +108,19 @@ a **Facebook Page**. Kshan signs in through Facebook Login for Business and publ
 
 Kshan exports Instagram posts as 9:16 vertical video. Set the crop position in Edit & publish.
 
-Note: Meta checks the redirect address against the app's settings. Kshan uses
-`http://127.0.0.1:<port>/callback` with a port chosen at each sign-in. If sign-in stops with a
-redirect or "URL blocked" error, see [Troubleshooting](troubleshooting.md#sign-in-fails).
+Note: Meta checks the redirect address against the app's settings. If sign-in stops with a
+redirect or "URL blocked" error, check that the registered URL matches the one in Settings exactly.
+See [Troubleshooting](troubleshooting.md#sign-in-fails).
 
 ## X
 
-1. Open the X Developer Portal and create a project and an app. Posting through the API usually
-   needs a paid access tier.
+1. Open the X Developer Portal and create a project and an app. Posting video through the API
+   needs a paid API plan; the free tier is not enough.
 2. In the app's **User authentication settings**, turn on **OAuth 2.0**.
    - App permissions: **Read and write**.
    - Type of app: **Native App** (public client) or **Web App** (confidential client). Both work.
-   - Callback URI / Redirect URL and Website URL: the form requires both. Kshan's callback is
-     `http://127.0.0.1:<port>/callback` (see the note below).
+   - Callback URI / Redirect URL: `http://127.0.0.1:47863/callback`, exactly.
+   - Website URL: the form requires one; any page of yours works.
 3. Copy the **OAuth 2.0 Client ID**. If you chose a confidential client, also copy the
    **Client Secret**.
 4. In Kshan, **Settings → Publishing accounts → X**: paste the Client ID (and the secret if you have
@@ -102,9 +129,8 @@ redirect or "URL blocked" error, see [Troubleshooting](troubleshooting.md#sign-i
 Kshan asks for `tweet.read`, `tweet.write`, `users.read`, `media.write` and `offline.access`, uploads
 the video in chunks and posts it with your caption.
 
-Note: X compares the callback address with the list in your app settings. Kshan's address includes a
-port chosen at each sign-in. If sign-in fails with a callback error, see
-[Troubleshooting](troubleshooting.md#sign-in-fails).
+Note: X compares the callback address with the list in your app settings, character for character.
+If sign-in fails with a callback error, see [Troubleshooting](troubleshooting.md#sign-in-fails).
 
 ## Live stream keys
 
@@ -208,6 +234,6 @@ To see or delete them, open **Keychain Access** and search for `kshan`.
 
 Not stored anywhere: the Instagram Live stream key (memory only, for one session).
 
-Kept in plain files in `~/Library/Application Support/Kshan` (no secrets): client IDs
-(`publish.json`), live platforms and server URLs (`live.json`), and destination names, paths, URLs,
+Kept in plain files in `~/Library/Application Support/Kshan` (no secrets): client IDs and the
+callback port (`publish.json`), live platforms and server URLs (`live.json`), and destination names, paths, URLs,
 user names and access key IDs (`destinations.json`).

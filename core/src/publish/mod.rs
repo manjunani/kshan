@@ -7,7 +7,11 @@
 //! - `export_trim(input, output, start_s, end_s, sink)` — frame-accurate HEVC trim
 //! - `export_vertical(input, output, start_s, end_s, crop_x, sink)` — 1080x1920 H.264
 //!
-//! Sign-in (OAuth 2.0 authorization code + PKCE, loopback redirect `http://127.0.0.1:<port>/callback`):
+//! Sign-in (OAuth 2.0 authorization code + PKCE, loopback redirect `http://127.0.0.1:<port>/callback`
+//! on a fixed port, default `DEFAULT_CALLBACK_PORT`, so it can be registered exactly in each
+//! developer app; X and Meta compare the redirect URL character for character):
+//! - `get_callback_port() -> u16`, `set_callback_port(port)` — stored in `publish.json`.
+//! - `publish_callback_url() -> String` — the URL to register, e.g. `http://127.0.0.1:47863/callback`.
 //! - `set_client_config(platform, client_id, client_secret)` — client id goes to
 //!   `data_dir()/publish.json`, the secret (when given) to Keychain `<platform>:client_secret`.
 //! - `begin_sign_in(platform) -> SignInStart { auth_url, state }` — Swift opens `auth_url`.
@@ -253,6 +257,14 @@ fn read_config(dir: &Path) -> Result<serde_json::Map<String, serde_json::Value>>
     }
 }
 
+fn write_config(dir: &Path, cfg: serde_json::Map<String, serde_json::Value>) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join("publish.json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&serde_json::Value::Object(cfg))?)?;
+    std::fs::rename(&tmp, config_path(dir))?;
+    Ok(())
+}
+
 /// Saves the client id in `dir/publish.json` and the client secret (if any) in the store.
 pub fn save_client_config(
     dir: &Path,
@@ -261,20 +273,49 @@ pub fn save_client_config(
     client_id: &str,
     client_secret: Option<&str>,
 ) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
     let mut cfg = read_config(dir)?;
     cfg.insert(
         platform.key().into(),
         serde_json::json!({ "client_id": client_id }),
     );
-    let tmp = dir.join("publish.json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&serde_json::Value::Object(cfg))?)?;
-    std::fs::rename(&tmp, config_path(dir))?;
+    write_config(dir, cfg)?;
     match client_secret {
         Some(s) if !s.is_empty() => store.set(&account(platform, "client_secret"), s)?,
         _ => store.delete(&account(platform, "client_secret"))?,
     }
     Ok(())
+}
+
+/// Default loopback port for the sign-in redirect. Uncommon on purpose: it must be free on
+/// the user's Mac and is registered as-is in each developer app.
+pub const DEFAULT_CALLBACK_PORT: u16 = 47863;
+
+/// The redirect URL for a port: what the user registers in each developer console.
+pub fn callback_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/callback")
+}
+
+/// The sign-in callback port from `dir/publish.json` (`DEFAULT_CALLBACK_PORT` when unset).
+pub fn load_callback_port(dir: &Path) -> Result<u16> {
+    let cfg = read_config(dir)?;
+    Ok(cfg
+        .get("callback_port")
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u16::try_from(n).ok())
+        .filter(|&n| n >= 1024)
+        .unwrap_or(DEFAULT_CALLBACK_PORT))
+}
+
+/// Stores the sign-in callback port in `dir/publish.json`. Ports below 1024 are refused.
+pub fn save_callback_port(dir: &Path, port: u16) -> Result<()> {
+    if port < 1024 {
+        return Err(CamError::Other {
+            msg: format!("callback port {port} is not allowed; pick a port from 1024 to 65535"),
+        });
+    }
+    let mut cfg = read_config(dir)?;
+    cfg.insert("callback_port".into(), serde_json::json!(port));
+    write_config(dir, cfg)
 }
 
 /// Client id from `dir/publish.json` and client secret from the store.
@@ -487,6 +528,22 @@ fn app_queue() -> Result<&'static PublishQueue> {
 pub fn set_client_config(platform: PublishPlatform, client_id: String, client_secret: Option<String>) -> Result<()> {
     let env = app_env();
     save_client_config(&env.data_dir, env.store.as_ref(), platform, &client_id, client_secret.as_deref())
+}
+
+#[uniffi::export]
+pub fn get_callback_port() -> Result<u16> {
+    load_callback_port(&app_env().data_dir)
+}
+
+#[uniffi::export]
+pub fn set_callback_port(port: u16) -> Result<()> {
+    save_callback_port(&app_env().data_dir, port)
+}
+
+/// The exact redirect URL to register in each developer app.
+#[uniffi::export]
+pub fn publish_callback_url() -> Result<String> {
+    Ok(callback_url(get_callback_port()?))
 }
 
 #[uniffi::export]

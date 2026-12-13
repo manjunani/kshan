@@ -86,6 +86,10 @@ Opened from a video's detail in Library. Editing works on the full-quality file 
 - **Export vertical (9:16):** saves a 1080×1920 H.264 crop where you choose.
 - **Publish:** adds one job per ticked platform to the publish queue and starts it. Progress is on the
   [Publish](#publish) screen.
+- **Upload manually** (no setup needed): after an export, one button per platform shows the file in
+  Finder and opens the platform's upload page in your browser (YouTube Studio upload, instagram.com,
+  the X post box). Drag the file in. No account link or API is used. The buttons stand out for
+  platforms you have not signed in to, and before an export a note points to them.
 
 All encoding uses Apple's VideoToolbox.
 
@@ -240,6 +244,11 @@ The publish queue. Jobs come from Library → a clip → **Edit & publish…**.
 
 Each job first exports the trimmed clip (16:9 for YouTube and X, 9:16 for Instagram) to
 `~/Library/Application Support/Kshan/exports`, then uploads it.
+
+Publishing through the queue needs a sign-in with your own developer app on each platform. Settings →
+Publishing accounts has a **Setup guide** per platform, the callback URL to register (with **Copy**)
+and **Test sign-in**. See [Accounts setup](accounts-setup.md). Without a sign-in, use **Upload
+manually** in Edit & publish.
 
 ## Live
 

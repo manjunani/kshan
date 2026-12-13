@@ -48,7 +48,7 @@ jobs:
       - name: Build Kshan.app
         env:
           # Keep build-machine paths out of the binaries.
-          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=. --remap-path-prefix=/Users/runner=~
+          RUSTFLAGS: --remap-path-prefix=/Users/runner=~ --remap-path-prefix=${{ github.workspace }}=.
         run: scripts/build-app.sh
 
       # Developer ID signing and notarization run only when the repository has these secrets:

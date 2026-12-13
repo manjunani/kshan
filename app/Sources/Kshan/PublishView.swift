@@ -130,6 +130,7 @@ struct EditPublishSheet: View {
     @State private var progress: Double = 0
     @State private var message: String?
     @State private var signedIn: [PublishPlatform: Bool] = [:]
+    @State private var lastExport: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -195,6 +196,7 @@ struct EditPublishSheet: View {
                 }
                 if let busy { ProgressView(busy, value: progress) }
                 if let message { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
+                manualUpload
                 HStack {
                     Button("Export trimmed (16:9)") { Task { await export(vertical: false) } }.disabled(busy != nil || end <= start)
                     Button("Export vertical (9:16)") { Task { await export(vertical: true) } }.disabled(busy != nil || end <= start)
@@ -210,6 +212,23 @@ struct EditPublishSheet: View {
         .frame(width: 760)
         .task { await load() }
         .onDisappear { player?.pause() }
+    }
+
+    /// No-setup fallback: export, then upload by hand. Prominent when a chosen platform is not signed in.
+    @ViewBuilder private var manualUpload: some View {
+        let chosen = PublishPlatform.allCases.filter { selected.contains($0) }
+        let missing = chosen.filter { signedIn[$0] != true }
+        if let file = lastExport, FileManager.default.fileExists(atPath: file) {
+            ManualUploadRow(file: file, platforms: PublishPlatform.allCases, signedIn: signedIn)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(missing.isEmpty ? Color.clear : Color.accentColor.opacity(0.08)))
+        } else if !missing.isEmpty {
+            Label("Not signed in to \(missing.map(\.label).joined(separator: ", ")). No setup needed: export the clip below, then use Upload manually.",
+                  systemImage: "arrow.up.doc")
+                .font(.callout)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.08)))
+        }
     }
 
     private func fmt(_ s: Double) -> String { String(format: "%d:%05.2f", Int(s) / 60, s.truncatingRemainder(dividingBy: 60)) }
@@ -246,6 +265,7 @@ struct EditPublishSheet: View {
             if vertical { try await runCore { try exportVertical(input: input, output: out, startS: s, endS: e, cropX: cx, sink: r) } }
             else { try await runCore { try exportTrim(input: input, output: out, startS: s, endS: e, sink: r) } }
             message = "Exported to \(out)"
+            lastExport = out
         } catch { message = friendlyError(error) }
         busy = nil
     }
@@ -265,26 +285,39 @@ struct EditPublishSheet: View {
     }
 }
 
-/// Sign-in and app credentials per platform, shown in Settings.
+/// Sign-in and app credentials per platform, shown in Settings, with a setup guide per platform.
 struct PublishAccountsSection: View {
     @State private var signedIn: [PublishPlatform: Bool] = [:]
     @State private var clientIds: [PublishPlatform: String] = [:]
     @State private var secrets: [PublishPlatform: String] = [:]
     @State private var status: [PublishPlatform: String] = [:]
+    @State private var testResult: [PublishPlatform: (ok: Bool, text: String)] = [:]
+    @State private var busy: Set<PublishPlatform> = []
+    @State private var callbackURL = "http://127.0.0.1:47863/callback"
 
     var body: some View {
         Section("Publishing accounts") {
+            Text("Each platform needs your own free developer app. Open a platform's setup guide for the steps. To skip setup, use Upload manually in Edit & publish after an export.")
+                .font(.callout).foregroundStyle(.secondary)
+            CallbackPortRow(callbackURL: $callbackURL)
             ForEach(PublishPlatform.allCases) { p in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(p.label).bold()
                         if signedIn[p] == true { Label("Signed in", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                         Spacer()
+                        if busy.contains(p) { ProgressView().controlSize(.small) }
+                        Button("Test sign-in") { Task { await signIn(p, test: true) } }
+                            .disabled(busy.contains(p))
+                            .help("Runs the full sign-in in your browser and reports whether it worked.")
                         if signedIn[p] == true {
-                            Button("Sign out") { try? signOut(platform: p); refresh() }
+                            Button("Sign out") { try? signOut(platform: p); testResult[p] = nil; refresh() }
                         } else {
-                            Button("Sign in…") { Task { await signIn(p) } }
+                            Button("Sign in…") { Task { await signIn(p, test: false) } }.disabled(busy.contains(p))
                         }
+                    }
+                    DisclosureGroup("Setup guide") {
+                        PlatformSetupGuide(platform: p, callbackURL: callbackURL)
                     }
                     TextField("Client ID", text: Binding(get: { clientIds[p] ?? "" }, set: { clientIds[p] = $0 }),
                               prompt: Text("Client ID from the developer console"))
@@ -302,10 +335,16 @@ struct PublishAccountsSection: View {
                         }
                         .disabled((clientIds[p] ?? "").isEmpty)
                     }
-                    if let s = status[p] { Text(s).font(.callout).foregroundStyle(.secondary) }
+                    if let r = testResult[p] {
+                        Label(r.text, systemImage: r.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                            .foregroundStyle(r.ok ? .green : .red)
+                            .font(.callout).textSelection(.enabled)
+                    } else if let s = status[p] {
+                        Text(s).font(.callout).foregroundStyle(.secondary)
+                    }
                 }
             }
-            Text("Tokens and secrets are kept only in the macOS Keychain. See README for creating the developer apps.")
+            Text("Tokens and secrets are kept only in the macOS Keychain. The full guide is in docs/accounts-setup.md.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .onAppear { refresh() }
@@ -315,14 +354,24 @@ struct PublishAccountsSection: View {
         for p in PublishPlatform.allCases { signedIn[p] = (try? isSignedIn(platform: p)) ?? false }
     }
 
-    private func signIn(_ p: PublishPlatform) async {
+    /// Sign-in; with `test`, the outcome is shown as a clear pass or fail line.
+    private func signIn(_ p: PublishPlatform, test: Bool) async {
+        busy.insert(p); testResult[p] = nil
+        defer { busy.remove(p); refresh() }
         do {
             let s = try beginSignIn(platform: p)
             if let url = URL(string: s.authUrl) { NSWorkspace.shared.open(url) }
             status[p] = "Finish signing in in your browser…"
             try await runCore { try completeSignIn(platform: p) }
             status[p] = "Signed in."
-        } catch { status[p] = friendlyError(error) }
-        refresh()
+            if test { testResult[p] = (true, "Sign-in works. Kshan received the callback and stored the tokens in the Keychain.") }
+        } catch {
+            let msg = friendlyError(error)
+            if test {
+                testResult[p] = (false, "Sign-in failed: \(msg). Check the setup guide; for X and Instagram the callback URL must match exactly.")
+            } else {
+                status[p] = msg
+            }
+        }
     }
 }

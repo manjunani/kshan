@@ -8075,6 +8075,13 @@ public func enqueuePublish(request: PublishRequest)throws  -> [Int64]  {
     )
 })
 }
+public func getCallbackPort()throws  -> UInt16  {
+    return try  FfiConverterUInt16.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_get_callback_port(uniffiCallStatus
+    )
+})
+}
 public func isSignedIn(platform: PublishPlatform)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
@@ -8090,6 +8097,16 @@ public func listJobs()throws  -> [PublishJob]  {
     )
 })
 }
+/**
+ * The exact redirect URL to register in each developer app.
+ */
+public func publishCallbackUrl()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_publish_callback_url(uniffiCallStatus
+    )
+})
+}
 public func retryJob(id: Int64)throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
     uniffi_camhub_core_fn_func_retry_job(
@@ -8101,6 +8118,13 @@ public func runQueue(sink: ProgressSink)throws   {try rustCallWithError(FfiConve
         uniffiCallStatus in
     uniffi_camhub_core_fn_func_run_queue(
         FfiConverterTypeProgressSink_lower(sink),uniffiCallStatus
+    )
+}
+}
+public func setCallbackPort(port: UInt16)throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_set_callback_port(
+        FfiConverterUInt16.lower(port),uniffiCallStatus
     )
 }
 }
@@ -8436,16 +8460,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_enqueue_publish() != 39571) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_camhub_core_checksum_func_get_callback_port() != 22138) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_camhub_core_checksum_func_is_signed_in() != 31595) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_list_jobs() != 12787) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_camhub_core_checksum_func_publish_callback_url() != 8476) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_camhub_core_checksum_func_retry_job() != 5889) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_run_queue() != 29190) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_set_callback_port() != 28661) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_set_client_config() != 21748) {

@@ -153,16 +153,27 @@ built without VideoToolbox cannot export.
 
 ## Sign-in fails
 
+Use **Test sign-in** in Settings → Publishing accounts. It runs the whole sign-in and tells you
+whether it worked and why not.
+
 - **Nothing happens after approving in the browser**: Kshan waits up to 5 minutes for the browser to
-  come back to `http://127.0.0.1:<port>/callback`. Click **Sign in…** again and finish within that
-  time. Browser extensions that block local addresses can get in the way.
+  come back to the callback URL (default `http://127.0.0.1:47863/callback`). Click **Sign in…**
+  again and finish within that time. Browser extensions that block local addresses can get in the
+  way.
+- **"port 47863 is already in use by another app"**: another program holds the callback port. Quit
+  it, or change **Callback port** in Settings → Publishing accounts, click **Save**, and register
+  the new callback URL in your X and Meta apps.
 - **"redirect_uri_mismatch", "URL blocked" or a callback error**: the platform did not accept
-  Kshan's local callback address, whose port changes at each sign-in. For YouTube, make sure the
-  OAuth client type is **Desktop app**. For Instagram (Meta) and X, check the redirect or callback
-  settings of your developer app; see [Accounts setup](accounts-setup.md).
+  Kshan's callback URL. For YouTube, make sure the OAuth client type is **Desktop app**. For
+  Instagram (Meta) and X, the registered URL must match the one in Settings exactly: `http`, not
+  `https`; `127.0.0.1`, not `localhost`; the same port; and `/callback` with no trailing slash. Use
+  the **Copy** button. See [Accounts setup](accounts-setup.md#the-callback-url).
+- **X sign-in works but posting fails**: posting video through the X API needs a paid API plan.
 - **"access_denied" or missing permission**: add your account as a test user (Google) or app
   role (Meta), and check the app's permissions. See [Accounts setup](accounts-setup.md).
 - **Client ID not saved**: paste the Client ID, click **Save**, then **Sign in…**.
+- **You just want the clip online**: skip sign-in. Export in Edit & publish and use
+  **Upload manually**.
 
 ## Publishing fails
 

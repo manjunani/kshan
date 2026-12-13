@@ -3,9 +3,16 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# Keep local build paths out of the binaries, like the release workflow does. Appended to any
+# RUSTFLAGS already set. rustc applies the last matching prefix, so the more specific $ROOT
+# comes after $HOME.
+case "${RUSTFLAGS:-}" in
+  *"--remap-path-prefix=$ROOT="*) ;;
+  *) export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$HOME=~ --remap-path-prefix=$ROOT=." ;;
+esac
 scripts/build-core.sh
 cargo build --release -p camhub-mcp
-( cd app && swift build -c release )
+( cd app && swift build -c release -Xswiftc -debug-prefix-map -Xswiftc "$ROOT=." )
 APP="build/Kshan.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
