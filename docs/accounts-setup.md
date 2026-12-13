@@ -23,6 +23,8 @@ the values Kshan needs stay the same.
 
 ## How sign-in works
 
+![Settings → Publishing accounts](images/settings.png)
+
 Publishing uses your own developer app on each platform, so uploads go from your Mac straight to
 the platform. Kshan has no shared app, key or server. It signs in with OAuth 2.0 (authorization
 code with PKCE).

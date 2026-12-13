@@ -16,6 +16,16 @@ presets, heat forecast), and your own AI agents can use the camera with your per
 - Documentation: [docs/README.md](docs/README.md)
 - Agent Link: [docs/agent-link.md](docs/agent-link.md) · Privacy: [docs/privacy.md](docs/privacy.md)
 
+![A short tour of Kshan: Library, Agents, Backup and Settings](docs/images/tour.gif)
+
+| Library (clips on a GoPro HERO12) | Agents (connect your own AI agent) |
+|---|---|
+| ![Library](docs/images/library.png) | ![Agents](docs/images/agents.png) |
+| **Backup** (folder, NAS or S3, every copy verified) | **Settings** (your own publishing apps) |
+| ![Backup](docs/images/backup.png) | ![Settings](docs/images/settings.png) |
+
+Clip previews in these screenshots are blurred on purpose.
+
 ## Help wanted: camera and drone owners
 
 Kshan's goal is one fast, native Mac app (Rust core + SwiftUI) for **every** action camera and drone:

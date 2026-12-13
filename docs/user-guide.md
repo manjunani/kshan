@@ -34,6 +34,8 @@ appears at the top of every screen.
 
 ## Library
 
+![The Library screen with clips from a GoPro (previews blurred)](images/library.png)
+
 Shows everything on the camera's SD card, newest first.
 
 **With the camera connected**
@@ -210,6 +212,8 @@ Plans the shots for a story, then checks which ones you already have.
 
 ## Backup
 
+![The Backup screen with folder, NAS and S3 destinations](images/backup.png)
+
 - **Destinations:** each destination with an on/off switch, its name and details, **Test** (writes,
   reads back and deletes a small test file, then shows the result) and a trash button that removes
   it from Kshan (files already copied stay).
@@ -276,6 +280,8 @@ camera connected.
 - **End stream:** stops every stream and takes the camera out of webcam mode.
 
 ## Settings
+
+![Settings with the callback URL and per-platform publishing setup](images/settings.png)
 
 - **Live: route:** "Direct from Mac" (one stream per platform from this Mac). "Cloud relay" is shown
   as coming later and cannot be picked.

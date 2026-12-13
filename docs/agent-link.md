@@ -13,6 +13,8 @@ local MCP server (stdio), so any agent that speaks MCP can use it.
 
 ## Any MCP client (Claude Code, Claude Desktop, Cursor and others)
 
+![The Agents screen with copy-paste setup for each client](images/agents.png)
+
 The app bundles the server at `Kshan.app/Contents/MacOS/kshan-mcp`. To build it from source:
 
 ```sh
