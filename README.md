@@ -16,7 +16,9 @@ presets, heat forecast), and your own AI agents can use the camera with your per
 - Documentation: [docs/README.md](docs/README.md)
 - Agent Link: [docs/agent-link.md](docs/agent-link.md) · Privacy: [docs/privacy.md](docs/privacy.md)
 
-![A short tour of Kshan: Library, Agents, Backup and Settings](docs/images/tour.gif)
+![A 26-second tour of Kshan with a GoPro HERO12 connected: Library, Camera, Agents, Backup, Publish and Settings](docs/images/tour.gif)
+
+[Watch the tour as a video (MP4)](docs/images/kshan-demo.mp4)
 
 | Library (clips on a GoPro HERO12) | Agents (connect your own AI agent) |
 |---|---|
@@ -24,7 +26,7 @@ presets, heat forecast), and your own AI agents can use the camera with your per
 | **Backup** (folder, NAS or S3, every copy verified) | **Settings** (your own publishing apps) |
 | ![Backup](docs/images/backup.png) | ![Settings](docs/images/settings.png) |
 
-Clip previews in these screenshots are blurred on purpose.
+Clip previews in the tour and screenshots are blurred on purpose.
 
 ## Help wanted: camera and drone owners
 
