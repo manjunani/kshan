@@ -296,17 +296,27 @@ struct PublishAccountsSection: View {
     @State private var callbackURL = "http://127.0.0.1:47863/callback"
 
     var body: some View {
-        Section("Publishing accounts") {
+        Section {
             Text("Each platform needs your own free developer app. Open a platform's setup guide for the steps. To skip setup, use Upload manually in Edit & publish after an export.")
                 .font(.callout).foregroundStyle(.secondary)
             CallbackPortRow(callbackURL: $callbackURL)
-            ForEach(PublishPlatform.allCases) { p in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(p.label).bold()
-                        if signedIn[p] == true { Label("Signed in", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                        Spacer()
+        } header: {
+            Text("Publishing accounts")
+        } footer: {
+            Text("Tokens and secrets are kept only in the macOS Keychain. The full guide is in docs/accounts-setup.md.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear { refresh() }
+        ForEach(PublishPlatform.allCases) { p in
+            Section {
+                LabeledContent("Status") {
+                    HStack(spacing: 8) {
                         if busy.contains(p) { ProgressView().controlSize(.small) }
+                        if signedIn[p] == true {
+                            Label("Signed in", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else {
+                            Text("Not signed in").foregroundStyle(.secondary)
+                        }
                         Button("Test sign-in") { Task { await signIn(p, test: true) } }
                             .disabled(busy.contains(p))
                             .help("Runs the full sign-in in your browser and reports whether it worked.")
@@ -316,16 +326,22 @@ struct PublishAccountsSection: View {
                             Button("Sign in…") { Task { await signIn(p, test: false) } }.disabled(busy.contains(p))
                         }
                     }
-                    DisclosureGroup("Setup guide") {
-                        PlatformSetupGuide(platform: p, callbackURL: callbackURL)
+                }
+                LabeledContent("Client ID") {
+                    HStack(spacing: 8) {
+                        TextField("Client ID", text: Binding(get: { clientIds[p] ?? "" }, set: { clientIds[p] = $0 }),
+                                  prompt: Text("From the developer console"))
+                            .labelsHidden()
+                            .frame(maxWidth: 360)
+                        Button("Save") {}.hidden().accessibilityHidden(true) // keeps both fields the same width
                     }
-                    TextField("Client ID", text: Binding(get: { clientIds[p] ?? "" }, set: { clientIds[p] = $0 }),
-                              prompt: Text("Client ID from the developer console"))
-                        .textFieldStyle(.roundedBorder)
-                    HStack {
+                }
+                LabeledContent("Client secret") {
+                    HStack(spacing: 8) {
                         SecureField("Client secret", text: Binding(get: { secrets[p] ?? "" }, set: { secrets[p] = $0 }),
-                                    prompt: Text("Client secret, if the platform gives one"))
-                            .textFieldStyle(.roundedBorder)
+                                    prompt: Text("Only if the platform gives one"))
+                            .labelsHidden()
+                            .frame(maxWidth: 360)
                         Button("Save") {
                             do {
                                 let s = secrets[p] ?? ""
@@ -335,19 +351,22 @@ struct PublishAccountsSection: View {
                         }
                         .disabled((clientIds[p] ?? "").isEmpty)
                     }
-                    if let r = testResult[p] {
-                        Label(r.text, systemImage: r.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                            .foregroundStyle(r.ok ? .green : .red)
-                            .font(.callout).textSelection(.enabled)
-                    } else if let s = status[p] {
-                        Text(s).font(.callout).foregroundStyle(.secondary)
-                    }
                 }
+                if let r = testResult[p] {
+                    Label(r.text, systemImage: r.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                        .foregroundStyle(r.ok ? .green : .red)
+                        .font(.callout).textSelection(.enabled)
+                } else if let s = status[p] {
+                    Text(s).font(.callout).foregroundStyle(.secondary)
+                }
+                DisclosureGroup("Setup guide") {
+                    PlatformSetupGuide(platform: p, callbackURL: callbackURL)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } header: {
+                Text(p.label)
             }
-            Text("Tokens and secrets are kept only in the macOS Keychain. The full guide is in docs/accounts-setup.md.")
-                .font(.callout).foregroundStyle(.secondary)
         }
-        .onAppear { refresh() }
     }
 
     private func refresh() {

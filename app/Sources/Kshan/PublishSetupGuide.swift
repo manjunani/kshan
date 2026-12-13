@@ -143,19 +143,22 @@ struct CallbackPortRow: View {
     @State private var status: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Callback port")
-                TextField("Port", text: $portText).frame(width: 80).textFieldStyle(.roundedBorder)
+        LabeledContent("Callback port") {
+            HStack(spacing: 8) {
+                TextField("Callback port", text: $portText)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 80)
                 Button("Save") { save() }.disabled(UInt16(portText) == nil)
-                Spacer()
             }
-            CallbackURLRow(url: callbackURL)
-            Text("Change the port only if another app uses it. Then register the new callback URL in your X and Meta apps.")
-                .font(.caption).foregroundStyle(.secondary)
-            if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
         }
         .onAppear { load() }
+        LabeledContent("Callback URL") {
+            CallbackURLRow(url: callbackURL)
+        }
+        Text("Change the port only if another app uses it. Then register the new callback URL in your X and Meta apps.")
+            .font(.caption).foregroundStyle(.secondary)
+        if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
     }
 
     private func load() {
