@@ -15,7 +15,7 @@ planning, a paid X API tier for posting to X, and S3 storage fees. Kshan itself 
   USB-C cable in GoPro Connect mode.
 - **Other GoPro models:** not tested yet. Models that support the same Open GoPro USB API may work.
   Reports are welcome.
-- **Any other camera or drone:** use the **Import** screen. It reads `.mp4`, `.mov`, `.jpg`, `.jpeg`
+- **Any other camera or drone:** in **Library**, add it under **SD cards and folders**. It reads `.mp4`, `.mov`, `.jpg`, `.jpeg`
   and `.dng` files from SD cards, USB drives and folders, recognises DJI clips (and reads their
   `.SRT` flight logs) and Insta360 files. Insta360 `.insv` 360° files must first be exported to a
   flat MP4 in Insta360 Studio.
@@ -64,7 +64,7 @@ names are used only to say which cameras Kshan works with. See [TRADEMARKS.md](.
 
 ## Do I need accounts to use it?
 
-No. Library, Camera, Import, Practice, Backup to a folder or NAS, and exports work without any
+No. Library (including SD cards and folders), Camera, Practice, Backup to a folder or NAS, and exports work without any
 account. You need your own developer apps or keys only for publishing, live streaming, Shot list
 planning and S3 storage. See [Accounts setup](accounts-setup.md).
 

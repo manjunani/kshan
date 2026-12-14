@@ -46,11 +46,11 @@ If you own another camera or drone, you can help without writing code:
 
 | Screen | What you get |
 |---|---|
-| **Library** | Every clip on the camera with thumbnails, low-res preview, full-quality playback, backup badges, Select → Back up selected; with the camera unplugged, clips from your backups |
+| **Library** | Every clip on the camera with thumbnails, low-res preview, full-quality playback, backup badges, click or Shift-click to pick, then Back up (⌘B); SD cards and folders from any camera; with the camera unplugged, clips from your backups |
 | **Camera** | Live viewfinder, Record / Stop, shooting mode (preset) picker, Set camera clock, heat and battery forecast, overheat banner |
 | **Practice** | Camera-fear coach: record or pick a take; on-device transcript, pace, filler words, pauses, eye contact; confidence ladder (6 levels); Live director rehearsals with spoken cues |
 | **Shot list** | Claude plans the shots for a story; your clips are checked on this Mac; missing shots flagged; Arrange joins them in order |
-| **Backup** | Folder or drive, network drive (NAS) and cloud storage (S3) destinations, free-space check, SHA-256 verified copies |
+| **Backup** | Folder or drive, network drive (NAS) and cloud storage (S3) destinations; each clip copied straight from the camera to every chosen destination at once, then checked (SHA-256); live progress per destination; free up space on the camera afterwards |
 | **Publish** | Trim, 16:9 / 9:16 export, queue for YouTube, Instagram and X that survives restarts |
 | **Live** | Pick platforms per stream; automatic bitrate; per-platform health; relay option planned |
 | **Agents** | Connect your own AI agent (Claude Code, Claude Desktop, Cursor, any MCP client) with copy-paste setup, approvals and an audit log |

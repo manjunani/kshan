@@ -14,7 +14,7 @@ What is planned for Kshan. Each item has a GitHub issue; comment there or open a
 
 ## Bring your own agent
 
-- More MCP tools: import, backup, export, highlights and trim, all behind the same approvals.
+- More MCP tools: import, export, highlights and trim, all behind the same approvals.
 - Agent editing studio: more edit steps (captions, speed, music bed) on top of today's trim, reorder
   and 9:16 reframe.
 - Agent crew: more roles (captions, thumbnail, music bed), custom role lists per job, and publishing
@@ -26,7 +26,6 @@ What is planned for Kshan. Each item has a GitHub issue; comment there or open a
 - Folder rules for backups (by date, trip or camera).
 - Native Google Drive, Dropbox and OneDrive destinations.
 - SFTP and WebDAV destinations.
-- Stream clips from the camera straight to the destination, without a stop on the Mac.
 
 ## Cameras
 
@@ -65,6 +64,9 @@ testing and sharing sample files ([camera support request](https://github.com/ma
 
 ## Done recently
 
+- 0.1.3: backups go straight from the camera to every chosen destination at once and are checked;
+  redesigned Backup page with Free up space on the camera; backup tools for agents; SD cards and
+  folders moved into Library; new look; lighter on the Mac.
 - 0.1.2: plain language on every screen, help tips and a glossary.
 - 0.1.1: Agents screen with copy-paste setup, agent editing studio, one prompt for many agents with
   YouTube upload after your approval, fixed sign-in return address with a setup guide, Upload manually,

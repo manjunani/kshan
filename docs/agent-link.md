@@ -7,7 +7,7 @@ local MCP server (stdio), so any agent that speaks MCP can use it.
 - **Approval.** `snapshot`, `record_clip`, `render_edit` and `publish_video` wait for Approve or Deny
   in the app. No answer within 60 seconds counts as a denial. Nothing is ever posted without a tap.
   `delete_from_camera` does not wait: it leaves a delete request that stays until you approve or
-  deny it in the app; only then are clips deleted.
+  decline it on the **Backup** page; only then are clips deleted.
 - **Audit.** Every request is logged with time, caller, tool, decision and result size, and shown in
   the app (Agents screen → **Request history (audit log)…**).
 - **Storage.** Settings, pending approvals and the audit log are in
@@ -62,7 +62,7 @@ and Cursor (`~/.cursor/mcp.json`):
 | `start_backup {paths?, destination_ids?}` | no | starts one background backup, returns a `job_id` |
 | `backup_progress {job_id}` | no | state, clips by phase, current clip, bytes and speed per destination, final report |
 | `cancel_backup {job_id}` | no | stops the job; no partial file is left under a clip's name |
-| `delete_from_camera {paths}` | request | never deletes: sends a delete request that you approve or deny in Kshan; only clips with a verified backup copy are accepted, and each is checked again when you approve |
+| `delete_from_camera {paths}` | request | never deletes: sends a delete request that you approve or decline on the Backup page; only clips with a verified backup copy are accepted, and each is checked again when you approve |
 
 The server also offers one MCP prompt, `one_prompt_video` (see below).
 

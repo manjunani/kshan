@@ -1,13 +1,13 @@
 # User guide
 
-Kshan has one window with a sidebar on the left and a status bar at the bottom. This guide goes
-through every screen in sidebar order. Setup for online accounts is in
+Kshan has one window with a sidebar on the left and a status bar at the bottom. The sidebar starts
+with a camera card, then groups the pages as Media, Create, Share, Agents and Settings. ⌘1 to ⌘9
+switch between pages. This guide goes through every screen in sidebar order. Setup for online accounts is in
 [Accounts setup](accounts-setup.md). New to a word? The [glossary](glossary.md) explains every term in
 plain English. In the app, click the small **?** next to a term for a short explanation.
 
 - [Status bar](#status-bar)
-- [Library](#library) (with [Edit & publish](#edit--publish))
-- [Import](#import)
+- [Library](#library) (with [Sources](#sources) and [Edit & publish](#edit--publish))
 - [Camera](#camera)
 - [Practice](#practice)
 - [Shot list](#shot-list)
@@ -37,39 +37,73 @@ appears at the top of every screen.
 
 ![The Library screen with clips from a GoPro (previews blurred)](images/library.png)
 
-Shows everything on the camera's memory card (SD card), newest first.
+Shows your clips, newest first. The **Sources** list on the left picks where they come from.
 
-**With the camera connected**
+### Sources
+
+- **Clips on the camera:** everything on the camera's [memory card](glossary.md#sd-card-memory-card),
+  with the camera connected over USB.
+- **SD cards and folders:** clips from any camera or drone. Click to add an SD card, a USB drive or
+  any folder of clips from DJI, Insta360 or other cameras. Files stay where they are; Kshan only
+  reads them. Kshan looks up to 4 folders deep for `.mp4`, `.mov`, `.insv`, `.jpg`, `.jpeg` and
+  `.dng` files (hidden files are skipped). Each added folder is listed with its path; removing it
+  from Kshan leaves the files untouched.
+- **Backed-up copies:** clips that have a [verified backup](glossary.md#verified-backup) on a folder,
+  drive or mounted network drive. This works with the camera unplugged: pick a clip to play it, see
+  when it was checked, and **Reveal in Finder**.
+
+### Clips on the camera
 
 - **Grid:** one tile per clip or photo with a thumbnail, file name, the camera's recording date and
-  time, size, and backup badges. A green badge names each destination that holds a verified copy;
-  an orange **Not backed up** badge means none does.
-- Click a tile to open it on the right.
+  time, and size. Each tile shows **Backed up** or **Not backed up**.
+- **Picking clips:** click a tile to pick it, ⌘-click to add or remove one, Shift-click to pick a
+  range, or click the checkbox that appears when you point at a tile. **Select all** (⌘A) picks
+  every clip.
+- **Floating bar** (when clips are picked): **Back up (N)** (⌘B) backs up only those clips, and
+  **Delete from camera (N)…** removes them after a confirmation.
+- **Right-click a tile:** **Back up**, **Reveal backup**, **Pick** or **Delete**.
 - **Refresh** (toolbar): reloads the list from the camera.
-- **Select** (toolbar): turns on multi-select. Click tiles to tick them, then
-  **Back up selected (N)** to back up only those clips. The same free-space check as the Backup
-  screen runs first. Click **Done** to leave select mode.
 
 **Clip detail (right side)**
 
-- **Player:** plays a small, lower-quality copy straight from the camera, so skimming is fast (GoPro
-  calls it an LRV file). The tag above the buttons says **Quick preview** or **Full quality**.
+- **Player:** plays a small, lower-quality copy straight from the camera, so skimming is fast
+  ([quick preview](glossary.md#quick-preview-lrv)). The tag above the buttons says
+  **Quick preview** or **Full quality**.
 - Resolution, frame rate, length and size.
+- **Keep it safe:** shows whether the clip has a checked copy, with a **Back up** button and a
+  progress bar while it copies.
 - **Play full quality:** downloads the original file to
   `~/Library/Application Support/Kshan/downloads` with a progress bar, then plays it. If the file is
   already downloaded it plays at once.
 - **Edit & publish…** (videos only): opens the editor described below.
 - **Reveal in Finder:** shows the downloaded file. If it is not downloaded but a verified backup is
   on this Mac, the button is **Reveal backup in Finder**.
-- **Delete from camera…:** removes the file from the camera's memory card after a confirmation. The dialog says
-  whether a verified backup exists. Without one, the button reads **Delete without a backup**.
-  Deleting cannot be undone.
+- **Delete from camera…:** removes the file from the camera's memory card after a confirmation. The
+  dialog says whether a verified backup exists. Without one, the button reads
+  **Delete without a backup**. Deleting cannot be undone.
 
-**With the camera unplugged**
+### SD cards and folders
 
-If you have backups to a folder or a mounted NAS share, Library lists those clips instead
-("N backed-up clips (camera not connected)") with the destination name and size. Select one to play
-it, see when it was verified, and **Reveal in Finder**.
+- **Grid:** one tile per file with a thumbnail, a source label (**DJI**, **Insta360**,
+  **GoPro (SD card)** or **Folder**, worked out from file names, side files and the video's details),
+  size, and a location icon when a DJI [flight log](glossary.md#flight-log) sits next to the clip.
+- Insta360 `.insv` files show the note "360° file: export a flat MP4 from Insta360 Studio first" and
+  cannot be played or analysed. Export a flat MP4 from Insta360 Studio and add that.
+
+**Clip detail**
+
+- Player, source, resolution, frame rate, length and size.
+- **Flight log** (DJI clips with a `.SRT` file of the same name): maximum altitude, top speed and how
+  many seconds were logged.
+- **Find highlights:** looks for strong moments in the clip using its audio level ("loud moment")
+  and, for DJI clips with a flight log, flight speed ("fast flight"). It returns up to 8
+  [highlights](glossary.md#highlights) of 3 to 8 seconds each, best first, with a score. The top 3
+  are ticked.
+- Each highlight row: a tick box, start and end time, the reason, the score and **Play** (jumps the
+  player to that moment).
+- **Make reel from picked (N):** joins the ticked moments into one MP4 where you choose, then shows
+  it in Finder.
+- **Reveal in Finder:** shows the original file.
 
 ### Edit & publish
 
@@ -98,35 +132,6 @@ Opened from a video's detail in Library. Editing works on the full-quality file 
 
 All encoding uses Apple's VideoToolbox.
 
-## Import
-
-For clips from any camera or drone: SD cards, USB drives or folders. Files stay where they are;
-Kshan only reads them.
-
-- **Add folder or card:** pick a folder. Kshan scans it up to 4 folders deep for `.mp4`, `.mov`,
-  `.insv`, `.jpg`, `.jpeg` and `.dng` files (hidden files are skipped).
-- **Source list:** each added folder with its path. The minus button removes it from Kshan; the
-  files stay.
-- **Grid:** one tile per file with a thumbnail, a source label (**DJI**, **Insta360**,
-  **GoPro (SD card)** or **Folder**, detected from file names, sidecar files and metadata), size, and
-  a location icon when a DJI flight log sits next to the clip.
-- Insta360 `.insv` files show the note "360° file: export a flat MP4 from Insta360 Studio first" and
-  cannot be played or analysed. Export a flat MP4 from Insta360 Studio and add that.
-
-**Clip detail**
-
-- Player, source, resolution, frame rate, length and size.
-- **Flight log** (DJI clips with a `.SRT` file of the same name): maximum altitude, top speed and how
-  many seconds were logged.
-- **Find highlights:** looks for strong moments in the clip using its audio level ("loud moment")
-  and, for DJI clips with a flight log, flight speed ("fast flight"). It returns up to 8 moments of
-  3 to 8 seconds each, best first, with a score. The top 3 are ticked.
-- Each highlight row: a tick box, start and end time, the reason, the score and **Play** (jumps the
-  player to that moment).
-- **Make reel from picked (N):** joins the ticked moments into one MP4 (H.264 and AAC) where you
-  choose, then shows it in Finder.
-- **Reveal in Finder:** shows the original file.
-
 ## Camera
 
 Needs the camera connected.
@@ -135,7 +140,7 @@ Needs the camera connected.
   picture, with the frame rate next to the button. **Stop viewfinder** ends it and restores your
   preset. If no picture arrives within about 4 seconds, Kshan restarts the stream by itself (up to 3
   times).
-- **Record / Stop recording:** starts and stops recording. The camera cannot record in webcam mode,
+- **Record / Stop recording** (⇧⌘R): starts and stops recording. The camera cannot record in webcam mode,
   so Record closes the viewfinder first. While recording, a red **REC** timer shows on the picture.
 - **Photos:** set the shooting mode to a Photo mode, then press **Record** to take one.
 - **Shooting mode** (preset): the camera's own saved settings, grouped as Video, Photo and
@@ -217,25 +222,45 @@ Plans the shots for a story, then checks which ones you already have.
 
 ![The Backup screen with folder, NAS and S3 destinations](images/backup.png)
 
-- **Destinations:** each destination with an on/off switch, its name and details, **Test** (writes,
-  reads back and deletes a small test file, then shows the result) and a trash button that removes
-  it from Kshan (files already copied stay).
-- **Add folder or drive…**, **Add network drive (NAS)…**, **Add cloud storage (S3)…:** add a
-  destination. A network drive is a storage box on your home or office network; cloud storage is
-  online storage such as Backblaze B2 or Amazon S3. Setup for both is in
-  [Accounts setup](accounts-setup.md#nas-smb).
+- **Destination cards:** one card per place your clips can go. Each shows its name, whether it is
+  online or not reachable, free space and when it last received a copy. The switch on the card
+  chooses whether this backup goes there. Right-click a card for **Test connection** (writes, reads
+  back and deletes a small test file, then shows the result), **Use in automatic backups** or
+  **Leave out of automatic backups**, **Show in Finder** and **Remove** (removes it from Kshan;
+  files already copied stay).
+- **Add a destination:** the last card. Choose **Folder or drive**, **Network drive** or
+  **Cloud (S3)**. A [network drive](glossary.md#nas-network-drive) is a storage box on your home or
+  office network; [cloud storage](glossary.md#cloud-storage-s3) is online storage such as Backblaze
+  B2 or Amazon S3. Setup for both is in [Accounts setup](accounts-setup.md#nas-smb).
+- **Clips on the camera:** a list with a thumbnail, name, date and size for each clip, plus a chip
+  for each chosen destination that shows whether that destination has a checked copy. Filter with
+  **Not backed up**, **All** or **Backed up**.
+- **Picking clips:** click a clip to pick it, Shift-click to pick a range, or **Select all** (⌘A).
+- **Bottom bar:** **Back up all new clips** when nothing is picked, or **Back up N selected** (⌘B)
+  when you have picked clips. It shows how many clips, their total size and which destinations they
+  go to.
+- **Progress:** while a backup runs, each destination shows its own progress, speed and time left.
+  **Pause**, **Resume** and **Stop** control it. Only one backup runs at a time.
 - **Automatic:** **Back up new clips when the camera is plugged in** runs one backup each time you
-  connect the camera, to every enabled destination, after the free-space check. Off by default.
-- **Back up new clips:** backs up every clip that lacks a verified copy on an enabled destination.
-  **Stop** cancels cleanly between chunks.
-- **Report:** copied, already backed up and failed counts, any errors, and for each destination the
-  number of clips still to copy (marked "cannot reach it right now" if the destination was offline).
+  connect the camera, to every destination marked for automatic backups, after the free-space check.
+  Off by default.
+- **Activity:** a list of recent backups and deletes, both yours and your agents'.
 
-How a backup works: free-space check (every folder or NAS destination needs the clips' size
-plus 2 GB), then for each clip: read it from the camera once and send it to every enabled destination
-that needs it at the same time (nothing is stored on the Mac), read each copy back and compare size and SHA-256. Only matching copies count.
-Clips keep the camera's folder and file names at the destination. On S3, clips over 16 MB are sent
-in parts, and an interrupted upload resumes where it stopped.
+**When a backup finishes**
+
+A popup shows how many clips were copied, how many were already safe and how many failed, with any
+errors. It then offers **Free up space on the camera**: a list of the clips that now have a checked
+copy on every chosen destination, all ticked. Untick any you want to keep, then click
+**Delete N from camera…** and confirm. Clips without a checked copy on every chosen destination are
+never offered.
+
+**How a backup works:** first a free-space check (every folder or network drive needs room for the
+clips plus 2 GB). Then each clip is copied straight from the camera to every chosen destination at
+the same time; nothing is stored on the Mac's own disk on the way. Each copy is then read back and
+its size and [checksum (SHA-256)](glossary.md#checksum-sha-256) compared with the camera file. Only
+matching copies count as backed up. Clips that already have a checked copy are skipped, so you can
+run a backup as often as you like. Clips keep the camera's folder and file names at the destination.
+On S3, clips over 16 MB are sent in parts, and an interrupted upload resumes where it stopped.
 
 ## Publish
 

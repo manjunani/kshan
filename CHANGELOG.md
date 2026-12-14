@@ -3,6 +3,56 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-14
+
+### Added
+- Backup page redesigned: a card per destination with a switch to choose where this backup goes,
+  showing online or not reachable, free space and last copy. Right-click a card for
+  **Test connection**, **Use in automatic backups** / **Leave out of automatic backups**,
+  **Show in Finder** and **Remove**. An **Add a destination** card offers **Folder or drive**,
+  **Network drive** and **Cloud (S3)**.
+- Clip list on the Backup page with a thumbnail, name, date, size and a chip per chosen destination;
+  filter **Not backed up** / **All** / **Backed up**; **Select all** (⌘A), click and Shift-click to
+  pick; a bottom bar with **Back up all new clips** or **Back up N selected** (⌘B) showing the count,
+  size and destinations.
+- Live progress per destination with speed and time left, plus **Pause**, **Resume** and **Stop**.
+- **Activity** list on the Backup page: what you and your agents did.
+- When a backup finishes, a popup shows copied, already safe and failed, and offers
+  **Free up space on the camera**: the clips that now have a checked copy on every chosen
+  destination, all ticked, with **Delete N from camera…** and a confirmation. Clips without a checked
+  copy are never offered.
+- Agent Link backup tools: `list_destinations`, `backup_status`, `start_backup`, `backup_progress`,
+  `cancel_backup` and `delete_from_camera`. `delete_from_camera` never deletes by itself: it creates
+  a request you approve or decline on the Backup page.
+- Library sources on the left: **Clips on the camera**, **SD cards and folders** (SD cards, USB
+  drives and folders of clips from DJI, Insta360 or other cameras, with the highlight finder in the
+  clip detail) and **Backed-up copies**.
+- Library picking: click, ⌘-click, Shift-click, a checkbox on hover and **Select all** (⌘A); a
+  floating bar with **Back up (N)** (⌘B) and **Delete from camera (N)…**; right-click a tile for
+  **Back up**, **Reveal backup**, **Pick** and **Delete**.
+- **Keep it safe** card in the clip detail with a **Back up** button and progress.
+- Keyboard shortcuts: ⌘1 to ⌘9 switch pages; ⇧⌘R starts and stops recording.
+
+### Changed
+- Backups copy each clip straight from the camera to every chosen destination at the same time, with
+  no copy on the Mac's own disk first, then read each copy back and check its size and SHA-256.
+  Only one backup runs at a time.
+- The Import screen is gone; its features now live in Library under **SD cards and folders**.
+- Library tiles show **Backed up** or **Not backed up**.
+- New look on every page. The sidebar starts with a camera card and groups pages as Media, Create,
+  Share, Agents and Settings.
+
+### Fixed
+- The app could freeze or slow the Mac when loading many thumbnails. At most 2 load at once, and
+  they are cached.
+- The app could freeze or slow the Mac during background work and video processing. Background work
+  and ffmpeg now run at low priority.
+- The app could slow the Mac while the viewfinder was open. It now uses the Mac's video hardware at
+  12 fps.
+- The app could fill the Mac's disk with downloaded clips. The downloads folder is capped at 20 GB;
+  the oldest downloads are removed first, and Practice takes are kept.
+- The app log could grow without limit. It now rotates at 5 MB.
+
 ## [0.1.2] - 2026-12-13
 
 ### Docs
