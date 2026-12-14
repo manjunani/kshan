@@ -7,7 +7,7 @@
 //! Encoding is H.264 through Apple VideoToolbox, audio AAC.
 
 use crate::common::{data_dir, ProgressSink};
-use crate::edit::{export_vt, probe_path, videotoolbox_args};
+use crate::edit::{export_vt, probe_path, videotoolbox_args, LOCAL_FILES_ONLY};
 use crate::error::{CamError, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -26,6 +26,10 @@ pub const VIDEO_EXTENSIONS: [&str; 9] = ["mp4", "mov", "m4v", "mts", "m2ts", "ts
 /// Out points may pass the probed duration by this much (container rounding).
 const DURATION_SLACK_S: f64 = 0.05;
 const FPS: u32 = 30;
+/// Target video bitrate of rendered edits, kbit/s (peaks at 1.5x, see `videotoolbox_args`).
+pub const RENDER_KBPS: u64 = 10_000;
+/// Audio bitrate of rendered edits, kbit/s.
+const AUDIO_KBPS: u64 = 192;
 
 /// One piece of a clip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,17 +83,26 @@ fn name_ok(name: &str) -> bool {
         && name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
 }
 
-/// The local clip file a segment names, or why it cannot be used.
+fn video_ext(p: &Path) -> bool {
+    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    VIDEO_EXTENSIONS.contains(&ext.as_str())
+}
+
+/// The local clip file a segment names (symlinks resolved), or why it cannot be used. Both the
+/// name given and the real file must have a video extension, so a link named `.mp4` that points
+/// at something else is refused.
 pub fn clip_file(path: &str) -> std::result::Result<PathBuf, String> {
     let p = Path::new(path);
     if !p.is_absolute() {
         return Err(format!("{path}: must be an absolute path to a local clip"));
     }
-    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
-    if !VIDEO_EXTENSIONS.contains(&ext.as_str()) {
+    if !video_ext(p) {
         return Err(format!("{path}: not a video file (allowed: {})", VIDEO_EXTENSIONS.join(", ")));
     }
     let real = std::fs::canonicalize(p).map_err(|_| format!("{path}: no such local file"))?;
+    if !video_ext(&real) {
+        return Err(format!("{path}: points to {}, which is not a video file", real.display()));
+    }
     if !real.is_file() {
         return Err(format!("{path}: not a file"));
     }
@@ -202,7 +215,9 @@ fn render_args(c: &CheckedPlan, enc: &[String]) -> Vec<String> {
     for (i, seg) in c.plan.segments.iter().enumerate() {
         let len = seg.out_s - seg.in_s;
         let src = clip_file(&seg.path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| seg.path.clone());
-        args.extend(["-ss".into(), format!("{:.3}", seg.in_s), "-t".into(), format!("{len:.3}"), "-i".into(), src.clone()]);
+        args.extend(["-ss".into(), format!("{:.3}", seg.in_s), "-t".into(), format!("{len:.3}")]);
+        args.extend(LOCAL_FILES_ONLY.map(String::from));
+        args.extend(["-i".into(), src.clone()]);
         let v_in = next;
         next += 1;
         let a_label = if crate::highlights::has_audio(Path::new(&src)) {
@@ -242,7 +257,7 @@ pub fn render_plan_into(plan: &EditPlan, out_dir: &Path, sink: &dyn ProgressSink
     let checked = check_plan(plan).map_err(|e| CamError::Other { msg: format!("invalid edit plan: {}", e.join("; ")) })?;
     std::fs::create_dir_all(out_dir)?;
     let output = free_output(out_dir, &checked.plan.name);
-    let enc = videotoolbox_args("h264_videotoolbox", 10_000);
+    let enc = videotoolbox_args("h264_videotoolbox", RENDER_KBPS);
     export_vt(&output, (checked.total_s * 1e6) as u64, sink, enc, |enc| render_args(&checked, enc))?;
     Ok(RenderedEdit { path: output, total_s: checked.total_s })
 }
@@ -250,6 +265,15 @@ pub fn render_plan_into(plan: &EditPlan, out_dir: &Path, sink: &dyn ProgressSink
 /// Validates and renders `plan` into `studio_dir()`.
 pub fn render_plan(plan: &EditPlan, sink: &dyn ProgressSink) -> Result<RenderedEdit> {
     render_plan_into(plan, &studio_dir(), sink)
+}
+
+/// A generous estimate of the bytes a render of `c` writes: the whole edit at the encoder's peak
+/// rate (1.5x the target) plus audio, plus 2 MB for the container. Counted against the daily
+/// limit before the render and corrected to the real size after it.
+pub fn estimate_bytes(c: &CheckedPlan) -> u64 {
+    let kbps = RENDER_KBPS * 3 / 2 + AUDIO_KBPS;
+    let secs = if c.total_s.is_finite() { c.total_s.max(0.0).ceil() as u64 + 1 } else { MAX_TOTAL_S as u64 };
+    secs * kbps * 1000 / 8 + 2_000_000
 }
 
 /// One line for the approval prompt, for example

@@ -47,14 +47,27 @@ fn local_now() -> NaiveDateTime {
 pub fn gate(caller: &str, tool: &str, args: &serde_json::Value) -> Gate {
     let dir = harness_dir();
     let now = local_now();
-    rules::evaluate(&rules::load_in(&dir), caller, tool, args, rules::usage_in(&dir, caller, now), now)
+    rules::evaluate(&rules::load_in(&dir), caller, tool, args, rules::day_usage_in(&dir, caller, now), now)
 }
 
 /// Refusal message when `extra` more bytes today would pass `caller`'s daily limit.
 pub fn over_daily_limit(caller: &str, extra: u64) -> Option<String> {
     let dir = harness_dir();
     let now = local_now();
-    rules::over_limit(&rules::load_in(&dir), caller, rules::usage_in(&dir, caller, now), extra)
+    rules::over_limit(&rules::load_in(&dir), caller, rules::day_usage_in(&dir, caller, now), extra)
+}
+
+/// Checks `bytes` more against `caller`'s daily limits and counts them in one step (parallel
+/// calls cannot both pass). Err: the refusal message.
+pub fn reserve_usage(caller: &str, bytes: u64) -> std::result::Result<(), String> {
+    rules::reserve_usage_in(&harness_dir(), caller, bytes, local_now())
+}
+
+/// Replaces a reservation with the bytes really written.
+pub fn settle_usage(caller: &str, reserved: u64, actual: u64) {
+    if let Err(e) = rules::settle_usage_in(&harness_dir(), caller, reserved, actual, local_now()) {
+        ::log::warn!("harness usage not saved: {e}");
+    }
 }
 
 /// Counts `bytes` copied or rendered by `caller` today.

@@ -514,7 +514,7 @@ impl Engine {
             let rules_now = rules::load_in(&self.dir);
             let now = (self.clock)();
             if let Some(tool) = step.tool() {
-                let used = rules::usage_in(&self.dir, caller, now);
+                let used = rules::day_usage_in(&self.dir, caller, now);
                 match rules::evaluate(&rules_now, caller, tool, &json!({}), used, now) {
                     Gate::Run => {}
                     Gate::Refuse(why) => return (stop(&done, why), false, chained),
@@ -528,11 +528,8 @@ impl Engine {
             }
             let out: Result<String> = match step {
                 RecipeStep::BackUp => {
-                    let used = rules::usage_in(&self.dir, caller, now);
-                    let max = rules::rules_for(&rules_now, caller)
-                        .limits
-                        .max_gb_per_day
-                        .map(|g| ((g * rules::GB) as u64).saturating_sub(used));
+                    let used = rules::day_usage_in(&self.dir, caller, now);
+                    let max = rules::bytes_left(&rules_now, caller, used);
                     self.actions.back_up(rules::allowed_destinations(&rules_now, caller), max).map(|b| {
                         if b.bytes > 0 {
                             if let Err(e) = rules::add_usage_in(&self.dir, caller, b.bytes, now) {

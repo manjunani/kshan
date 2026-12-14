@@ -111,12 +111,17 @@ fn sources_persist_in_data_dir() {
     let s = add_source(card_path.clone(), "DJI".into()).unwrap();
     assert_eq!(s.label, "DJI");
     assert!(s.added_unix > 0);
-    // Same folder again: same id, label updated.
-    let again = add_source(card_path.clone(), "My drone".into()).unwrap();
-    assert_eq!(again.id, s.id);
+    // The real path is stored (the temp folder is behind a link on macOS).
+    assert_eq!(s.path, std::fs::canonicalize(card.path()).unwrap().to_string_lossy());
+    // Same folder again, also through a link: refused, nothing changes.
+    let e = add_source(card_path.clone(), "My drone".into()).unwrap_err().to_string();
+    assert!(e.contains("already added"), "{e}");
+    let link = data.path().join("card-link");
+    std::os::unix::fs::symlink(card.path(), &link).unwrap();
+    assert!(add_source(link.to_string_lossy().into_owned(), "x".into()).unwrap_err().to_string().contains("already added"));
     let list = list_sources().unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].label, "My drone");
+    assert_eq!(list[0].label, "DJI");
     assert!(data.path().join("sources.json").is_file());
 
     let clips = source_clips(s.id.clone()).unwrap();
@@ -124,6 +129,19 @@ fn sources_persist_in_data_dir() {
     assert_eq!(clips[0].source_label, "DJI");
 
     assert!(add_source(card.path().join("nope").to_string_lossy().into_owned(), "x".into()).is_err());
+    // Never the disk, the home folder, its Library or a system folder.
+    let home = std::env::var("HOME").unwrap();
+    for p in ["/".to_string(), "/System".into(), "/usr/bin".into(), "/etc".into(), "/private".into(), "/Library".into(), home.clone(), format!("{home}/Library")] {
+        if Path::new(&p).is_dir() {
+            let e = add_source(p.clone(), "x".into()).unwrap_err().to_string();
+            assert!(e.contains("cannot be added"), "{p}: {e}");
+        }
+    }
+    // Labels lose control and invisible characters.
+    let other = tempfile::tempdir().unwrap();
+    let o = add_source(other.path().to_string_lossy().into_owned(), "Card\u{202E}\n\u{7}X".into()).unwrap();
+    assert_eq!(o.label, "CardX");
+    remove_source(o.id).unwrap();
     assert!(source_clips("missing".into()).is_err());
     remove_source(s.id.clone()).unwrap();
     assert!(list_sources().unwrap().is_empty());

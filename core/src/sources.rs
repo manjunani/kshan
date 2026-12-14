@@ -51,22 +51,58 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
-/// Saves a folder as a source. Adding the same folder again updates its label.
+/// Text safe to show: no control characters and no invisible direction or zero-width marks.
+pub fn visible_text(s: &str) -> String {
+    s.chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(*c as u32, 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2069 | 0xFEFF)
+        })
+        .collect()
+}
+
+/// Folders that are never a source by themselves.
+const REFUSED_EXACT: [&str; 9] = ["/", "/private", "/private/var", "/var", "/Users", "/Volumes", "/Applications", "/tmp", "/private/tmp"];
+/// Folders that are never a source, nor anything inside them.
+const REFUSED_TREES: [&str; 9] = ["/System", "/Library", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/dev", "/cores"];
+
+/// The real folder `path` names (symlinks resolved), or why it cannot be a source: it must
+/// exist, be a folder, and not be the root, the home folder itself, its Library, or a system
+/// folder.
+pub fn source_folder(path: &str) -> Result<PathBuf> {
+    let shown = visible_text(path);
+    let dir = std::fs::canonicalize(Path::new(path)).map_err(|_| CamError::Io { msg: format!("no such folder: {shown}") })?;
+    if !dir.is_dir() {
+        return Err(CamError::Io { msg: format!("not a folder: {}", visible_text(&dir.to_string_lossy())) });
+    }
+    let home = std::env::var("HOME").ok().map(PathBuf::from).and_then(|h| std::fs::canonicalize(&h).ok().or(Some(h)));
+    let refused = REFUSED_EXACT.iter().any(|r| dir == Path::new(r))
+        || REFUSED_TREES.iter().any(|r| dir.starts_with(r))
+        || home.as_ref().is_some_and(|h| dir == *h || dir.starts_with(h.join("Library")));
+    if refused {
+        return Err(CamError::Other {
+            msg: format!(
+                "{} cannot be added: choose the folder with your clips (an SD card or an export folder), not the whole disk, your home folder or a system folder",
+                visible_text(&dir.to_string_lossy())
+            ),
+        });
+    }
+    Ok(dir)
+}
+
+/// Saves a folder as a source. The path is stored with symlinks resolved; a folder that is
+/// already a source is refused ("already added") and nothing changes.
 #[uniffi::export]
 pub fn add_source(path: String, label: String) -> Result<ClipSource> {
-    let dir = std::path::absolute(Path::new(&path))?;
-    if !dir.is_dir() {
-        return Err(CamError::Io { msg: format!("not a folder: {}", dir.display()) });
-    }
-    let dir = dir.to_string_lossy().into_owned();
-    let label = if label.trim().is_empty() { crate::import::LABEL_FOLDER.to_string() } else { label.trim().to_string() };
+    let dir = source_folder(&path)?.to_string_lossy().into_owned();
+    let label: String = visible_text(label.trim()).trim().chars().take(80).collect();
+    let label = if label.is_empty() { crate::import::LABEL_FOLDER.to_string() } else { label };
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load()?;
-    if let Some(s) = list.iter_mut().find(|s| s.path == dir) {
-        s.label = label;
-        let s = s.clone();
-        save(&list)?;
-        return Ok(s);
+    let same = |s: &ClipSource| {
+        s.path == dir || std::fs::canonicalize(&s.path).is_ok_and(|p| p.to_string_lossy() == dir.as_str())
+    };
+    if let Some(s) = list.iter().find(|s| same(s)) {
+        return Err(CamError::Other { msg: format!("already added: {} is the source \"{}\"", visible_text(&dir), s.label) });
     }
     let src = ClipSource {
         id: format!("{:016x}", rand::random::<u64>()),

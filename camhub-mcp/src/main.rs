@@ -12,8 +12,9 @@
 //! daily GB limit and allowed backup destinations apply too. Agents can read the rules
 //! (get_rules) but never change them.
 //!
-//! Env: CAMHUB_DATA_DIR (shared with the app), CAMHUB_CAMERA_URL (fixed camera address),
-//! CAMHUB_APPROVAL_TIMEOUT_S (default 60).
+//! Env: CAMHUB_DATA_DIR (debug builds and the `test-data-dir` feature only; a release build
+//! always uses the app's data folder, so a client cannot point it at rules and approvals of its
+//! own), CAMHUB_CAMERA_URL (fixed camera address), CAMHUB_APPROVAL_TIMEOUT_S (default 60).
 
 mod backup_tools;
 mod harness_tools;
@@ -421,15 +422,16 @@ fn audit(caller: &str, tool: &str, decision: &str, bytes: u64, note: &str) {
 /// says "allowed" instead of "auto".
 const ASK_BY_DEFAULT: [&str; 7] = ["snapshot", "record_clip", "render_edit", "export_clip", "add_source", "remove_source", "set_recipe_enabled"];
 
-/// The approvals-bar line for `name`.
+/// The approvals-bar line for `name`, without control or invisible characters. Paths are the
+/// real ones (symlinks resolved), in full.
 fn approval_summary(caller: &str, name: &str, args: &Value, checked: Option<&studio::CheckedPlan>) -> String {
     let arg = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-    match (name, checked) {
+    let line = match (name, checked) {
         ("snapshot", _) => format!("{caller} wants a camera snapshot"),
         ("render_edit", Some(c)) => studio::approval_summary(caller, c),
         ("export_clip", Some(c)) => {
             let s = &c.plan.segments[0];
-            let file = std::path::Path::new(&s.path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            let file = studio::clip_file(&s.path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| s.path.clone());
             format!("{caller} wants to export {file} from {:.1} s to {:.1} s ({})", s.in_s, s.out_s, c.plan.aspect)
         }
         ("record_clip", _) => format!("{caller} wants to record a {}-second clip", args.get("seconds").and_then(|s| s.as_u64()).unwrap_or(0)),
@@ -440,7 +442,8 @@ fn approval_summary(caller: &str, name: &str, args: &Value, checked: Option<&stu
             format!("{caller} wants to turn {} the recipe {}", if on { "on" } else { "off" }, arg("id"))
         }
         _ => format!("{caller} wants to {}", rules::tool_label(name).to_lowercase()),
-    }
+    };
+    camhub_core::sources::visible_text(&line)
 }
 
 /// Runs one tools/call and returns the MCP result object (errors become isError results).
@@ -491,6 +494,20 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
             }
         }
     }
+    // add_source: the folder is resolved (symlinks) and checked before any approval; the card
+    // and the stored source both use the real path.
+    let source_args = if name == "add_source" {
+        match harness_tools::source_args(args) {
+            Ok(a) => Some(a),
+            Err(e) => {
+                audit(caller, name, "error", 0, &e);
+                return fail(e);
+            }
+        }
+    } else {
+        None
+    };
+    let args = source_args.as_ref().unwrap_or(args);
     if name == "export_clip" {
         match harness_tools::export_plan(args) {
             Ok(c) => checked = Some(c),
@@ -583,6 +600,19 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
             }
         }
     }
+    // Renders count toward the daily limit: a generous estimate is checked and counted in one
+    // step before the render (parallel calls cannot both pass), then corrected to the real size.
+    let reserved = match (name, checked.as_ref()) {
+        ("render_edit" | "export_clip", Some(c)) => {
+            let est = studio::estimate_bytes(c);
+            if let Err(msg) = harness::reserve_usage(caller, est) {
+                audit(caller, name, "blocked", 0, &msg);
+                return fail(msg);
+            }
+            est
+        }
+        _ => 0,
+    };
     match run() {
         Ok(d) => {
             let result = json!({ "content": d.content });
@@ -594,21 +624,33 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
             } else {
                 None
             };
-            if let Some(p) = &rendered {
-                harness::add_usage(caller, std::fs::metadata(p).map(|m| m.len()).unwrap_or(0));
+            if reserved > 0 {
+                let actual = rendered.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(reserved);
+                harness::settle_usage(caller, reserved, actual);
             }
             let note = d.note.clone().or_else(|| rendered.map(|p| format!("rendered {p}"))).unwrap_or_else(|| "ok".into());
             audit(caller, name, decision, result.to_string().len() as u64, &note);
             result
         }
         Err(e) => {
+            if reserved > 0 {
+                // Nothing (or only a removed partial file) was written.
+                harness::settle_usage(caller, reserved, 0);
+            }
             audit(caller, name, "error", 0, &e);
             fail(e)
         }
     }
 }
 
+/// True when this build may use CAMHUB_DATA_DIR (debug builds, or the `test-data-dir` feature).
+const HONOURS_DATA_DIR: bool = cfg!(any(debug_assertions, feature = "test-data-dir"));
+
 fn main() {
+    if !HONOURS_DATA_DIR {
+        // Before any thread starts: the rules, approvals and audit live in the app's folder only.
+        std::env::remove_var("CAMHUB_DATA_DIR");
+    }
     let out: Out = Arc::new(Mutex::new(std::io::stdout()));
     let caller = Arc::new(Mutex::new("unknown client".to_string()));
     let tool_names: Vec<String> =
@@ -632,8 +674,9 @@ fn main() {
         match method.as_str() {
             "initialize" => {
                 if let Some(n) = params.pointer("/clientInfo/name").and_then(|n| n.as_str()).filter(|n| !n.trim().is_empty()) {
-                    // The name is whatever the client says; mark it so approval prompts do not over-trust it.
-                    *caller.lock().unwrap_or_else(|e| e.into_inner()) = format!("{} (self-reported)", agentlink::cut(n.trim(), 60));
+                    // The name is whatever the client says; mark it so approval prompts do not
+                    // over-trust it. Recipe and owner names are refused (renamed "unknown agent").
+                    *caller.lock().unwrap_or_else(|e| e.into_inner()) = rules::mcp_caller(n);
                 }
                 reply(&out, id, json!({
                     "protocolVersion": PROTOCOL,

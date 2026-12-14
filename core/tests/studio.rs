@@ -5,7 +5,8 @@ use camhub_core::common::NoProgress;
 use camhub_core::edit::{ffmpeg_path, probe_path};
 use camhub_core::error::{CamError, Result};
 use camhub_core::studio::{
-    approval_summary, check_plan, check_plan_with, parse_plan, render_plan_into, EditPlan, EditSegment, MAX_SEGMENTS,
+    approval_summary, check_plan, check_plan_with, clip_file, estimate_bytes, parse_plan, render_plan_into, CheckedPlan, EditPlan,
+    EditSegment, MAX_SEGMENTS,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -173,4 +174,32 @@ fn renders_vertical_and_wide_edits_without_touching_sources() {
     // An invalid plan renders nothing.
     assert!(render_plan_into(&plan("bad", "16:9", vec![seg(&a, 3.0, 1.0)]), &out, &NoProgress).is_err());
     assert!(!out.join("bad.mp4").exists());
+}
+
+#[test]
+fn clip_links_must_point_at_video_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = touch(dir.path(), "real.mp4");
+    let secret = touch(dir.path(), "notes.txt");
+    let good = dir.path().join("good.mov");
+    std::os::unix::fs::symlink(&real, &good).unwrap();
+    let bad = dir.path().join("sneaky.mp4");
+    std::os::unix::fs::symlink(&secret, &bad).unwrap();
+    assert_eq!(clip_file(&good.to_string_lossy()).unwrap(), std::fs::canonicalize(&real).unwrap());
+    let e = clip_file(&bad.to_string_lossy()).unwrap_err();
+    assert!(e.contains("not a video file"), "{e}");
+    assert!(clip_file(&secret.to_string_lossy()).is_err());
+    assert!(clip_file("relative.mp4").is_err());
+}
+
+#[test]
+fn render_estimate_is_generous() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = touch(dir.path(), "a.mp4");
+    let c: CheckedPlan = check_plan_with(&plan("x", "16:9", vec![seg(&a, 0.0, 10.0)]), fake_probe).unwrap();
+    let est = estimate_bytes(&c);
+    // 10 s at the 15 Mbit/s peak plus audio is about 19 MB; the estimate covers it.
+    assert!(est >= 10 * 15_000_000 / 8 && est < 40_000_000, "{est}");
+    let longer = check_plan_with(&plan("x", "16:9", vec![seg(&a, 0.0, 20.0)]), fake_probe).unwrap();
+    assert!(estimate_bytes(&longer) > est);
 }

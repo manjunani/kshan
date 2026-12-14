@@ -16,6 +16,9 @@ use support_mcp::{result_text, Server};
 
 const AGENT: &str = "harness-agent";
 
+/// The tests here share CAMHUB_DATA_DIR (a process-wide variable): one at a time.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn call(s: &mut Server, id: i64, tool: &str, args: Value) -> Value {
     s.call(id, "tools/call", json!({ "name": tool, "arguments": args }))
 }
@@ -44,8 +47,15 @@ fn decided(s: &mut Server, id: i64, tool: &str, args: Value, approve: bool) -> (
     (s.wait(id, Duration::from_secs(20)), req.summary)
 }
 
+/// Rules for AGENT. An agent's set can only be stricter than the rules for everyone, so the
+/// modes are set for everyone too (Allow must be allowed there to take effect).
 fn save_agent_rules(tools: &[(&str, RuleMode)], limits: rules::RuleLimits) {
     let mut r = rules::default_rules();
+    for (t, m) in tools {
+        if let Some(x) = r.default_rules.tools.iter_mut().find(|x| x.tool == *t) {
+            x.mode = *m;
+        }
+    }
     r.agents.push(AgentRules {
         agent: AGENT.into(),
         tools: tools.iter().map(|(t, m)| ToolRule { tool: t.to_string(), mode: *m }).collect(),
@@ -56,6 +66,7 @@ fn save_agent_rules(tools: &[(&str, RuleMode)], limits: rules::RuleLimits) {
 
 #[test]
 fn rules_gate_the_new_tools() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let data = tempfile::tempdir().unwrap();
     std::env::set_var("CAMHUB_DATA_DIR", data.path());
     std::env::set_var("CAMHUB_LOG_DIR", data.path());
@@ -91,11 +102,22 @@ fn rules_gate_the_new_tools() {
 
     // Sources: add asks the owner (default Ask).
     assert_eq!(body(&call(&mut s, 4, "list_sources", json!({}))), json!([]));
-    let (added, summary) = decided(&mut s, 5, "add_source", json!({ "path": folder, "label": "SD card" }), true);
-    assert!(summary.contains("wants to add the folder") && summary.contains("sd-card"), "{summary}");
+    // A link to the folder: the card shows (and Kshan stores) the real folder.
+    let link = data.path().join("link-to-card");
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    let real = std::fs::canonicalize(&folder).unwrap().to_string_lossy().into_owned();
+    let (added, summary) = decided(&mut s, 5, "add_source", json!({ "path": link, "label": "SD card" }), true);
+    assert!(summary.contains("wants to add the folder") && summary.contains(&real), "{summary}");
     let src = body(&added);
     let src_id = src["id"].as_str().unwrap().to_string();
     assert_eq!(src["label"], "SD card");
+    assert_eq!(src["path"], real.as_str());
+    // The same folder again is refused before anything is asked; the disk root too.
+    let r = call(&mut s, 50, "add_source", json!({ "path": folder }));
+    assert!(is_error(&r) && result_text(&r).contains("already added"), "{r}");
+    let r = call(&mut s, 51, "add_source", json!({ "path": "/" }));
+    assert!(is_error(&r) && result_text(&r).contains("cannot be added"), "{r}");
+    assert!(pending_approvals().unwrap().is_empty());
     assert_eq!(body(&call(&mut s, 6, "list_sources", json!({})))[0]["id"], src_id.as_str());
 
     // Library: no camera, one empty folder, no backups.
@@ -163,7 +185,16 @@ fn rules_gate_the_new_tools() {
         assert!(path.ends_with("clip export.mp4"), "{path}");
         assert_eq!(out["aspect"], "9:16");
         assert!(clip.is_file(), "the source stays");
-        assert!(rules::usage_in(&harness_dir(), AGENT, chrono::Local::now().naive_local()) > 0, "counts toward the daily limit");
+        let now = chrono::Local::now().naive_local();
+        let used = rules::day_usage_in(&harness_dir(), AGENT, now);
+        assert!(used.mine > 0 && used.everyone >= used.mine, "counts toward the daily limit: {used:?}");
+        // The estimate was replaced by the real size.
+        assert_eq!(used.mine, std::fs::metadata(path).unwrap().len());
+        // A limit smaller than the render's estimate refuses it before ffmpeg runs.
+        save_agent_rules(&[("export_clip", RuleMode::Allow)], rules::RuleLimits { max_gb_per_day: Some(0.004), ..Default::default() });
+        let r = call(&mut s, 19, "export_clip", json!({ "path": clip, "start_s": 0, "end_s": 3, "name": "too big" }));
+        assert!(is_error(&r) && result_text(&r).contains("Daily limit"), "{r}");
+        assert!(!harness_dir().join("../exports/studio/too big.mp4").exists());
     } else {
         eprintln!("ffmpeg not found: skipping the export part");
     }
@@ -177,4 +208,21 @@ fn rules_gate_the_new_tools() {
     let recipe_on = feed.iter().find(|e| e.what == "Turn a recipe on or off" && e.result == "approved by you").unwrap();
     assert_eq!(recipe_on.undo_token.as_deref(), Some("recipe_off:ready-backup-on-connect"));
     assert!(feed.iter().any(|e| e.what == "Remove an SD card or folder from Kshan" && e.result.starts_with("refused by your rules")));
+}
+
+#[test]
+fn reserved_client_names_become_unknown_agent() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let data = tempfile::tempdir().unwrap();
+    std::env::set_var("CAMHUB_DATA_DIR", data.path());
+    std::env::set_var("CAMHUB_LOG_DIR", data.path());
+    set_agent_link_settings(AgentLinkSettings { enabled: true }).unwrap();
+    for name in ["Recipe: Back up when the camera is plugged in", "you", "Kshan (built-in)"] {
+        let mut s = Server::start(
+            &[("CAMHUB_DATA_DIR", data.path().as_os_str()), ("CAMHUB_LOG_DIR", data.path().as_os_str())],
+            name,
+        );
+        let r = body(&call(&mut s, 2, "get_rules", json!({})));
+        assert_eq!(r["agent"], "unknown agent (self-reported)", "{name}");
+    }
 }

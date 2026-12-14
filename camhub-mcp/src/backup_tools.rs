@@ -156,10 +156,8 @@ pub fn start_backup(caller: &str, args: &Value) -> Result<String, String> {
     if !plan.ok {
         return Err(plan.message);
     }
-    if let Some(msg) = harness::over_daily_limit(caller, plan.bytes_needed) {
-        return Err(msg);
-    }
-    harness::add_usage(caller, plan.bytes_needed);
+    // Checked and counted in one step, so two calls cannot both pass the daily limit.
+    harness::reserve_usage(caller, plan.bytes_needed)?;
     let id = format!("backup-{}-{}", chrono_now(), rand_hex());
     let job = Arc::new(Job { id: id.clone(), cancel: AtomicBool::new(false), state: Mutex::new(JobState::default()) });
     let j2 = job.clone();

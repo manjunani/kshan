@@ -24,9 +24,28 @@ pub fn list_sources() -> Result<String, String> {
     Ok(Value::Array(out).to_string())
 }
 
-/// (result JSON, audit note).
+/// add_source's arguments with the folder resolved to its real path (symlinks followed) and
+/// checked (exists, is a folder, not the disk, home or a system folder, not added yet). Run
+/// before the approval, so the owner sees the real folder.
+pub fn source_args(args: &Value) -> Result<Value, String> {
+    let path = str_arg(args, "path")?;
+    let real = sources::source_folder(&path).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+    if let Some(s) = sources::list_sources().map_err(|e| e.to_string())?.into_iter().find(|s| s.path == real) {
+        return Err(format!("already added: {} is the source \"{}\" (id {})", sources::visible_text(&real), s.label, s.id));
+    }
+    let mut out = args.clone();
+    out["path"] = json!(real);
+    Ok(out)
+}
+
+/// (result JSON, audit note). `args` come from `source_args`: the folder must still resolve to
+/// the path the owner approved.
 pub fn add_source(args: &Value) -> Result<(String, String), String> {
     let path = str_arg(args, "path")?;
+    let now = sources::source_folder(&path).map_err(|e| e.to_string())?;
+    if now.to_string_lossy() != path.as_str() {
+        return Err(format!("not added: {} changed after it was approved", sources::visible_text(&path)));
+    }
     let label = args.get("label").and_then(|l| l.as_str()).unwrap_or_default().to_string();
     let s = sources::add_source(path, label).map_err(|e| e.to_string())?;
     let note = format!("added source {}: {}", s.id, s.path);

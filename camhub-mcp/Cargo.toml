@@ -14,3 +14,7 @@ path = "src/main.rs"
 camhub_core = { path = "../core" }
 serde_json = "1"
 base64 = "0.22"
+
+[features]
+# Lets a release build honour CAMHUB_DATA_DIR (tests only). Debug builds always honour it.
+test-data-dir = []
