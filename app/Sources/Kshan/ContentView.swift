@@ -117,7 +117,7 @@ struct ContentView: View {
                 Button("") { Task { await model.connect() } }.keyboardShortcut("r", modifiers: .command)
             }
         }
-        .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

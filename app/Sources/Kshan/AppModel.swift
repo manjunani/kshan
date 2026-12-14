@@ -164,15 +164,17 @@ final class AppModel: ObservableObject {
 
     /// Reloads the list of verified local backup copies off the main thread.
     func loadBackups() {
-        guard !loadingBackups else { return }
+        guard !loadingBackups else { backupsDirty = true; return }
         loadingBackups = true
         Task {
             let list = (try? await runCore(qos: .utility) { try localBackups() }) ?? backups
             backups = list
             backupsLoaded = true
             loadingBackups = false
+            if backupsDirty { backupsDirty = false; loadBackups() }
         }
     }
+    private var backupsDirty = false
 
     func loadMedia() async {
         if !backupsLoaded { loadBackups() }
