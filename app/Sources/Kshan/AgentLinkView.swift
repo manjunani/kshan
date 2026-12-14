@@ -15,6 +15,10 @@ final class AgentLinkModel: ObservableObject {
     /// Video jobs agents are working on together (newest first).
     @Published var jobs: [VideoJobView] = []
     @Published var message: String?
+    /// The video job the Agents page shows in full (nil shows the Agents page itself).
+    @Published var openJobID: String?
+    /// Asks the main window to switch screens (for example to Agents after starting a job).
+    @Published var paneRequest: Pane?
     private var timer: Timer?
     private var polling = false
     /// True while the Agents screen is open; only then the activity list is refreshed.
@@ -71,6 +75,20 @@ final class AgentLinkModel: ObservableObject {
         }
     }
 
+    /// Reads the video job list again, also while Agent Link is off (jobs started in the app).
+    func refreshJobs() {
+        Task {
+            if let j = try? await runCore({ try listVideoJobs(limit: 10) }), j != jobs { jobs = j }
+        }
+    }
+
+    /// Shows a job's page on the Agents screen.
+    func open(job id: String) {
+        openJobID = id
+        paneRequest = .agents
+        refreshJobs()
+    }
+
     func decide(_ r: ApprovalRequest, _ approve: Bool) {
         let id = r.id
         pending.removeAll { $0.id == id }
@@ -125,6 +143,14 @@ struct AgentsView: View {
     @State private var copied: String?
 
     var body: some View {
+        if let id = link.openJobID {
+            VideoJobPage(id: id).id(id)
+        } else {
+            agentsPage
+        }
+    }
+
+    private var agentsPage: some View {
         VStack(spacing: 0) {
             PageHeader("Agents", subtitle: "Let AI apps on this Mac, such as Claude Desktop, Claude Code or Cursor, work with Kshan. Risky actions always ask you first.",
                        overline: "Agents", term: .agent) {
@@ -182,9 +208,19 @@ struct AgentsView: View {
                 }
                 if !link.jobs.isEmpty {
                     Section {
-                        ForEach(link.jobs, id: \.id) { job in VideoJobRow(job: job) }
+                        ForEach(link.jobs, id: \.id) { job in
+                            HStack(spacing: DS.s2) {
+                                VideoJobRow(job: job)
+                                Button { link.openJobID = job.id } label: { Label("Open", systemImage: "chevron.right") }
+                                    .help("Open this job: see each role's work, adjust the plan and render")
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { link.openJobID = job.id }
+                        }
                     } header: {
                         TermLabel("Video jobs", term: .videoJob)
+                    } footer: {
+                        Text("Start a job from the Library: pick clips, then Edit with an agent.").font(DS.meta).foregroundStyle(DS.textFaint)
                     }
                 }
                 Section("Set up an AI app") {
@@ -210,7 +246,7 @@ struct AgentsView: View {
             .dsForm()
         }
         .pageBackground()
-        .onAppear { link.loadAudit(); link.watchingActivity = true }
+        .onAppear { link.loadAudit(); link.refreshJobs(); link.watchingActivity = true }
         .onDisappear { link.watchingActivity = false }
         .sheet(isPresented: $showAudit) { AuditSheet() }
     }
@@ -265,7 +301,11 @@ struct VideoJobRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(job.prompt).lineLimit(2)
+            HStack(alignment: .firstTextBaseline) {
+                Text(job.prompt).lineLimit(2)
+                Spacer(minLength: DS.s2)
+                StatusChip(VideoJobPage.statusText(job.status), state: VideoJobPage.statusState(job.status))
+            }
             HStack(spacing: 8) {
                 ForEach(job.tasks, id: \.role) { t in
                     Label {

@@ -156,7 +156,7 @@ impl VideoJob {
     }
 
     /// Fails when the job was cancelled.
-    pub(crate) fn ensure_open(&self) -> Result<()> {
+    pub fn ensure_open(&self) -> Result<()> {
         if self.is_cancelled() {
             return Err(other("this job was cancelled by the owner"));
         }
@@ -589,6 +589,7 @@ impl Board {
     pub fn set_rendered(&self, id: &str, path: &str, total_s: f64, plan: &EditPlan) -> Result<VideoJob> {
         let at = now();
         self.update(id, at, |job| {
+            job.ensure_open()?;
             job.rendered = Some(RenderedVideo { path: path.to_string(), total_s, plan: plan.clone(), at });
             Ok(())
         })

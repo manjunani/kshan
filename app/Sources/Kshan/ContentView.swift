@@ -105,6 +105,11 @@ struct ContentView: View {
             .background(DS.background)
         }
         .tint(DS.accent)
+        .onChange(of: link.paneRequest) { _, p in
+            guard let p else { return }
+            pane = p
+            link.paneRequest = nil
+        }
     }
 
     /// Invisible buttons that carry the window-wide keyboard shortcuts.

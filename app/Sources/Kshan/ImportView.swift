@@ -135,6 +135,7 @@ struct ImportedClipDetail: View {
     @State private var progress: Double = 0
     @State private var started: Date?
     @State private var message: String?
+    @State private var showAgent = false
 
     var body: some View {
         ScrollView {
@@ -189,12 +190,19 @@ struct ImportedClipDetail: View {
                         }
                     }
                 }
-                Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: clip.path)]) } label: {
-                    Label("Reveal in Finder", systemImage: "folder")
+                HStack {
+                    if clip.note == nil && clip.kind == .video {
+                        Button { showAgent = true } label: { Label("Edit with an agent…", systemImage: "sparkles") }
+                            .help("Hand this clip to an AI agent or to Kshan's built-in crew to make an edited video")
+                    }
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: clip.path)]) } label: {
+                        Label("Reveal in Finder", systemImage: "folder")
+                    }
                 }
             }
             .padding(DS.s4)
         }
+        .sheet(isPresented: $showAgent) { AgentEditSheet(clips: [AgentClip.folder(clip)]) }
         .task {
             if clip.note == nil { player = AVPlayer(url: URL(fileURLWithPath: clip.path)) }
             if let log = clip.flightLog { flight = (try? await runCore(qos: .utility) { try readFlightLog(path: log) }) ?? [] }

@@ -96,6 +96,7 @@ struct LibraryView: View {
     @State private var anchor: String?
     @State private var offlineSelection: String?
     @State private var deleteCandidates: (safe: [String], unsafe: [String])?
+    @State private var agentPick: AgentPick?
 
     private var current: LibrarySource {
         source ?? ((model.isConnected || model.backups.isEmpty) ? .camera : .backups)
@@ -132,6 +133,7 @@ struct LibraryView: View {
         }
         .pageBackground()
         .onAppear { imports.load() }
+        .sheet(item: $agentPick) { AgentEditSheet(clips: $0.clips) }
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { deleteCandidates != nil }, set: { if !$0 { deleteCandidates = nil } }),
                             titleVisibility: .visible) {
             if let c = deleteCandidates {
@@ -305,11 +307,22 @@ struct LibraryView: View {
                 .keyboardShortcut("b", modifiers: .command)
                 .disabled(ops.isBusy || model.camera == nil)
                 .help("Copy the picked clips to your backup destinations (⌘B)")
+            Button { editWithAgent() } label: { Label("Edit with an agent…", systemImage: "sparkles") }
+                .disabled(pickedVideos.isEmpty)
+                .help("Hand the picked videos to an AI agent or to Kshan's built-in crew to make one edited video")
             Button(role: .destructive) { askDelete(Array(picked)) } label: {
                 Label("Delete from camera (\(picked.count))…", systemImage: "trash")
             }
             .disabled(ops.isBusy || model.camera == nil)
         }
+    }
+
+    /// Picked camera videos in the order the camera lists them (photos are left out).
+    private var pickedVideos: [MediaItem] { model.media.filter { picked.contains($0.path) && $0.kind == .video } }
+
+    private func editWithAgent() {
+        let clips = pickedVideos.prefix(20).map { AgentClip.camera($0, backups: model.backups) }
+        agentPick = AgentPick(clips: Array(clips))
     }
 
     private func backUp(_ paths: [String]) {
@@ -657,6 +670,7 @@ struct MediaDetailView: View {
     @State private var progress: Double = 0
     @State private var error: String?
     @State private var showEditor = false
+    @State private var showAgent = false
     @State private var localExists = false
 
     var body: some View {
@@ -726,6 +740,9 @@ struct MediaDetailView: View {
                             .help("Copies the original, full-quality file to this Mac, then plays it")
                         Button { showEditor = true } label: { Label("Edit & publish…", systemImage: "scissors") }
                             .disabled(busy != nil)
+                        Button { showAgent = true } label: { Label("Edit with an agent…", systemImage: "sparkles") }
+                            .disabled(busy != nil)
+                            .help("Hand this clip to an AI agent or to Kshan's built-in crew to make an edited video")
                     }
                     Spacer()
                 }
@@ -746,6 +763,9 @@ struct MediaDetailView: View {
         .onDisappear { player?.pause() }
         .sheet(isPresented: $showEditor) {
             EditPublishSheet(item: item, localFile: localFileURL.path)
+        }
+        .sheet(isPresented: $showAgent) {
+            AgentEditSheet(clips: [AgentClip.camera(item, backups: model.backups)])
         }
     }
 
@@ -790,4 +810,10 @@ struct MediaDetailView: View {
         }
         busy = nil
     }
+}
+
+/// Clips handed to the "Edit with an agent" sheet.
+struct AgentPick: Identifiable {
+    let id = UUID()
+    let clips: [AgentClip]
 }

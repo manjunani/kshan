@@ -4251,6 +4251,166 @@ public func FfiConverterTypeImportedClip_lift(_ buf: RustBuffer) throws -> Impor
 }
 
 
+/**
+ * A clip a job names.
+ */
+public struct JobClip: Equatable, Hashable {
+    public var path: String
+    public var name: String
+    /**
+     * False when the file is gone.
+     */
+    public var exists: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, name: String, 
+        /**
+         * False when the file is gone.
+         */exists: Bool) {
+        self.path = path
+        self.name = name
+        self.exists = exists
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension JobClip: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeJobClip: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> JobClip {
+        return
+            try JobClip(
+                path: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                exists: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: JobClip, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterBool.write(value.exists, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeJobClip_lift(_ buf: RustBuffer) throws -> JobClip {
+    return try FfiConverterTypeJobClip.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeJobClip_lower(_ value: JobClip) -> RustBuffer {
+    return FfiConverterTypeJobClip.lower(value)
+}
+
+
+/**
+ * One role's task, in plain words.
+ */
+public struct JobTaskDetail: Equatable, Hashable {
+    /**
+     * "scout", "editor", "writer" or "reviewer".
+     */
+    public var role: String
+    /**
+     * "open", "claimed", "stale" (claim older than 15 minutes) or "done".
+     */
+    public var state: String
+    public var claimedBy: String?
+    /**
+     * What happened, in one or two plain sentences.
+     */
+    public var summary: String
+    /**
+     * Unix seconds of the latest claim or result.
+     */
+    public var updatedAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "scout", "editor", "writer" or "reviewer".
+         */role: String, 
+        /**
+         * "open", "claimed", "stale" (claim older than 15 minutes) or "done".
+         */state: String, claimedBy: String?, 
+        /**
+         * What happened, in one or two plain sentences.
+         */summary: String, 
+        /**
+         * Unix seconds of the latest claim or result.
+         */updatedAt: Int64?) {
+        self.role = role
+        self.state = state
+        self.claimedBy = claimedBy
+        self.summary = summary
+        self.updatedAt = updatedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension JobTaskDetail: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeJobTaskDetail: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> JobTaskDetail {
+        return
+            try JobTaskDetail(
+                role: FfiConverterString.read(from: &buf), 
+                state: FfiConverterString.read(from: &buf), 
+                claimedBy: FfiConverterOptionString.read(from: &buf), 
+                summary: FfiConverterString.read(from: &buf), 
+                updatedAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: JobTaskDetail, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterOptionString.write(value.claimedBy, into: &buf)
+        FfiConverterString.write(value.summary, into: &buf)
+        FfiConverterOptionInt64.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeJobTaskDetail_lift(_ buf: RustBuffer) throws -> JobTaskDetail {
+    return try FfiConverterTypeJobTaskDetail.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeJobTaskDetail_lower(_ value: JobTaskDetail) -> RustBuffer {
+    return FfiConverterTypeJobTaskDetail.lower(value)
+}
+
+
 public struct LadderStatus: Equatable, Hashable {
     /**
      * 1..=6.
@@ -4786,6 +4946,229 @@ public func FfiConverterTypePendingCount_lift(_ buf: RustBuffer) throws -> Pendi
 #endif
 @Sendable public func FfiConverterTypePendingCount_lower(_ value: PendingCount) -> RustBuffer {
     return FfiConverterTypePendingCount.lower(value)
+}
+
+
+/**
+ * Result of checking (and saving) an owner-edited plan.
+ */
+public struct PlanCheck: Equatable, Hashable {
+    public var ok: Bool
+    /**
+     * Every problem found; empty when ok.
+     */
+    public var problems: [String]
+    public var totalS: Double
+    /**
+     * True when the plan was saved on the job (only when ok).
+     */
+    public var saved: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ok: Bool, 
+        /**
+         * Every problem found; empty when ok.
+         */problems: [String], totalS: Double, 
+        /**
+         * True when the plan was saved on the job (only when ok).
+         */saved: Bool) {
+        self.ok = ok
+        self.problems = problems
+        self.totalS = totalS
+        self.saved = saved
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PlanCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlanCheck: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlanCheck {
+        return
+            try PlanCheck(
+                ok: FfiConverterBool.read(from: &buf), 
+                problems: FfiConverterSequenceString.read(from: &buf), 
+                totalS: FfiConverterDouble.read(from: &buf), 
+                saved: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PlanCheck, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.ok, into: &buf)
+        FfiConverterSequenceString.write(value.problems, into: &buf)
+        FfiConverterDouble.write(value.totalS, into: &buf)
+        FfiConverterBool.write(value.saved, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlanCheck_lift(_ buf: RustBuffer) throws -> PlanCheck {
+    return try FfiConverterTypePlanCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePlanCheck_lower(_ value: PlanCheck) -> RustBuffer {
+    return FfiConverterTypePlanCheck.lower(value)
+}
+
+
+/**
+ * One segment of the editor's plan.
+ */
+public struct PlanSegment: Equatable, Hashable {
+    /**
+     * Position in the video, from 1.
+     */
+    public var order: UInt32
+    public var path: String
+    /**
+     * File name of the clip.
+     */
+    public var name: String
+    public var startS: Double
+    public var endS: Double
+    public var durationS: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Position in the video, from 1.
+         */order: UInt32, path: String, 
+        /**
+         * File name of the clip.
+         */name: String, startS: Double, endS: Double, durationS: Double) {
+        self.order = order
+        self.path = path
+        self.name = name
+        self.startS = startS
+        self.endS = endS
+        self.durationS = durationS
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PlanSegment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlanSegment: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlanSegment {
+        return
+            try PlanSegment(
+                order: FfiConverterUInt32.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                startS: FfiConverterDouble.read(from: &buf), 
+                endS: FfiConverterDouble.read(from: &buf), 
+                durationS: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PlanSegment, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.order, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterDouble.write(value.startS, into: &buf)
+        FfiConverterDouble.write(value.endS, into: &buf)
+        FfiConverterDouble.write(value.durationS, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlanSegment_lift(_ buf: RustBuffer) throws -> PlanSegment {
+    return try FfiConverterTypePlanSegment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePlanSegment_lower(_ value: PlanSegment) -> RustBuffer {
+    return FfiConverterTypePlanSegment.lower(value)
+}
+
+
+/**
+ * A segment as the owner edited it.
+ */
+public struct PlanSegmentInput: Equatable, Hashable {
+    public var path: String
+    public var startS: Double
+    public var endS: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, startS: Double, endS: Double) {
+        self.path = path
+        self.startS = startS
+        self.endS = endS
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PlanSegmentInput: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlanSegmentInput: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlanSegmentInput {
+        return
+            try PlanSegmentInput(
+                path: FfiConverterString.read(from: &buf), 
+                startS: FfiConverterDouble.read(from: &buf), 
+                endS: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PlanSegmentInput, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterDouble.write(value.startS, into: &buf)
+        FfiConverterDouble.write(value.endS, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlanSegmentInput_lift(_ buf: RustBuffer) throws -> PlanSegmentInput {
+    return try FfiConverterTypePlanSegmentInput.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePlanSegmentInput_lower(_ value: PlanSegmentInput) -> RustBuffer {
+    return FfiConverterTypePlanSegmentInput.lower(value)
 }
 
 
@@ -6140,11 +6523,186 @@ public func FfiConverterTypeTimedWord_lift(_ buf: RustBuffer) throws -> TimedWor
 
 
 /**
+ * A video job with everything the job page shows.
+ */
+public struct VideoJobDetail: Equatable, Hashable {
+    public var job: VideoJobView
+    public var clips: [JobClip]
+    public var tasks: [JobTaskDetail]
+    /**
+     * The editor's output name, when there is a plan.
+     */
+    public var planName: String?
+    /**
+     * The editor's plan in order; empty when there is none yet.
+     */
+    public var segments: [PlanSegment]
+    /**
+     * Sum of the segment lengths in seconds.
+     */
+    public var totalS: Double
+    /**
+     * Length asked for in the prompt (for example "30-second"), when it names one.
+     */
+    public var targetS: Double?
+    public var title: String?
+    public var description: String?
+    public var tags: [String]
+    public var renderedPath: String?
+    /**
+     * True when the rendered file is from the current plan.
+     */
+    public var renderedIsCurrent: Bool
+    /**
+     * The reviewer's verdict, when the reviewer is done.
+     */
+    public var reviewPassed: Bool?
+    public var reviewNotes: String?
+    /**
+     * The owner's changes, oldest first, in plain words.
+     */
+    public var ownerEdits: [String]
+    public var cancelled: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(job: VideoJobView, clips: [JobClip], tasks: [JobTaskDetail], 
+        /**
+         * The editor's output name, when there is a plan.
+         */planName: String?, 
+        /**
+         * The editor's plan in order; empty when there is none yet.
+         */segments: [PlanSegment], 
+        /**
+         * Sum of the segment lengths in seconds.
+         */totalS: Double, 
+        /**
+         * Length asked for in the prompt (for example "30-second"), when it names one.
+         */targetS: Double?, title: String?, description: String?, tags: [String], renderedPath: String?, 
+        /**
+         * True when the rendered file is from the current plan.
+         */renderedIsCurrent: Bool, 
+        /**
+         * The reviewer's verdict, when the reviewer is done.
+         */reviewPassed: Bool?, reviewNotes: String?, 
+        /**
+         * The owner's changes, oldest first, in plain words.
+         */ownerEdits: [String], cancelled: Bool) {
+        self.job = job
+        self.clips = clips
+        self.tasks = tasks
+        self.planName = planName
+        self.segments = segments
+        self.totalS = totalS
+        self.targetS = targetS
+        self.title = title
+        self.description = description
+        self.tags = tags
+        self.renderedPath = renderedPath
+        self.renderedIsCurrent = renderedIsCurrent
+        self.reviewPassed = reviewPassed
+        self.reviewNotes = reviewNotes
+        self.ownerEdits = ownerEdits
+        self.cancelled = cancelled
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VideoJobDetail: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoJobDetail: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoJobDetail {
+        return
+            try VideoJobDetail(
+                job: FfiConverterTypeVideoJobView.read(from: &buf), 
+                clips: FfiConverterSequenceTypeJobClip.read(from: &buf), 
+                tasks: FfiConverterSequenceTypeJobTaskDetail.read(from: &buf), 
+                planName: FfiConverterOptionString.read(from: &buf), 
+                segments: FfiConverterSequenceTypePlanSegment.read(from: &buf), 
+                totalS: FfiConverterDouble.read(from: &buf), 
+                targetS: FfiConverterOptionDouble.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                description: FfiConverterOptionString.read(from: &buf), 
+                tags: FfiConverterSequenceString.read(from: &buf), 
+                renderedPath: FfiConverterOptionString.read(from: &buf), 
+                renderedIsCurrent: FfiConverterBool.read(from: &buf), 
+                reviewPassed: FfiConverterOptionBool.read(from: &buf), 
+                reviewNotes: FfiConverterOptionString.read(from: &buf), 
+                ownerEdits: FfiConverterSequenceString.read(from: &buf), 
+                cancelled: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VideoJobDetail, into buf: inout [UInt8]) {
+        FfiConverterTypeVideoJobView.write(value.job, into: &buf)
+        FfiConverterSequenceTypeJobClip.write(value.clips, into: &buf)
+        FfiConverterSequenceTypeJobTaskDetail.write(value.tasks, into: &buf)
+        FfiConverterOptionString.write(value.planName, into: &buf)
+        FfiConverterSequenceTypePlanSegment.write(value.segments, into: &buf)
+        FfiConverterDouble.write(value.totalS, into: &buf)
+        FfiConverterOptionDouble.write(value.targetS, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.description, into: &buf)
+        FfiConverterSequenceString.write(value.tags, into: &buf)
+        FfiConverterOptionString.write(value.renderedPath, into: &buf)
+        FfiConverterBool.write(value.renderedIsCurrent, into: &buf)
+        FfiConverterOptionBool.write(value.reviewPassed, into: &buf)
+        FfiConverterOptionString.write(value.reviewNotes, into: &buf)
+        FfiConverterSequenceString.write(value.ownerEdits, into: &buf)
+        FfiConverterBool.write(value.cancelled, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoJobDetail_lift(_ buf: RustBuffer) throws -> VideoJobDetail {
+    return try FfiConverterTypeVideoJobDetail.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVideoJobDetail_lower(_ value: VideoJobDetail) -> RustBuffer {
+    return FfiConverterTypeVideoJobDetail.lower(value)
+}
+
+
+/**
  * A video job as the app shows it on the Agents screen.
  */
 public struct VideoJobView: Equatable, Hashable {
     public var id: String
     public var prompt: String
+    /**
+     * "16:9", "9:16" or "1:1".
+     */
+    public var aspect: String
+    /**
+     * Number of clips the job names.
+     */
+    public var clipCount: UInt32
+    /**
+     * Where the job stands, in plain words: see [`job_status`].
+     */
+    public var status: String
+    /**
+     * True while agents may still change the job (not cancelled, not published).
+     */
+    public var active: Bool
+    /**
+     * "you" when the job was started in the app.
+     */
+    public var createdBy: String?
     public var createdAt: Int64
     public var updatedAt: Int64
     public var version: UInt64
@@ -6160,12 +6718,32 @@ public struct VideoJobView: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, prompt: String, createdAt: Int64, updatedAt: Int64, version: UInt64, tasks: [CrewTaskView], reviewPassed: Bool, renderedPath: String?, 
+    public init(id: String, prompt: String, 
+        /**
+         * "16:9", "9:16" or "1:1".
+         */aspect: String, 
+        /**
+         * Number of clips the job names.
+         */clipCount: UInt32, 
+        /**
+         * Where the job stands, in plain words: see [`job_status`].
+         */status: String, 
+        /**
+         * True while agents may still change the job (not cancelled, not published).
+         */active: Bool, 
+        /**
+         * "you" when the job was started in the app.
+         */createdBy: String?, createdAt: Int64, updatedAt: Int64, version: UInt64, tasks: [CrewTaskView], reviewPassed: Bool, renderedPath: String?, 
         /**
          * "uploading", "done" or "failed".
          */publishStatus: String?, publishUrl: String?, publishError: String?) {
         self.id = id
         self.prompt = prompt
+        self.aspect = aspect
+        self.clipCount = clipCount
+        self.status = status
+        self.active = active
+        self.createdBy = createdBy
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.version = version
@@ -6195,6 +6773,11 @@ public struct FfiConverterTypeVideoJobView: FfiConverterRustBuffer {
             try VideoJobView(
                 id: FfiConverterString.read(from: &buf), 
                 prompt: FfiConverterString.read(from: &buf), 
+                aspect: FfiConverterString.read(from: &buf), 
+                clipCount: FfiConverterUInt32.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                active: FfiConverterBool.read(from: &buf), 
+                createdBy: FfiConverterOptionString.read(from: &buf), 
                 createdAt: FfiConverterInt64.read(from: &buf), 
                 updatedAt: FfiConverterInt64.read(from: &buf), 
                 version: FfiConverterUInt64.read(from: &buf), 
@@ -6210,6 +6793,11 @@ public struct FfiConverterTypeVideoJobView: FfiConverterRustBuffer {
     public static func write(_ value: VideoJobView, into buf: inout [UInt8]) {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.prompt, into: &buf)
+        FfiConverterString.write(value.aspect, into: &buf)
+        FfiConverterUInt32.write(value.clipCount, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterBool.write(value.active, into: &buf)
+        FfiConverterOptionString.write(value.createdBy, into: &buf)
         FfiConverterInt64.write(value.createdAt, into: &buf)
         FfiConverterInt64.write(value.updatedAt, into: &buf)
         FfiConverterUInt64.write(value.version, into: &buf)
@@ -8035,6 +8623,56 @@ fileprivate struct FfiConverterSequenceTypeImportedClip: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeJobClip: FfiConverterRustBuffer {
+    typealias SwiftType = [JobClip]
+
+    public static func write(_ value: [JobClip], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeJobClip.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [JobClip] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [JobClip]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeJobClip.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeJobTaskDetail: FfiConverterRustBuffer {
+    typealias SwiftType = [JobTaskDetail]
+
+    public static func write(_ value: [JobTaskDetail], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeJobTaskDetail.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [JobTaskDetail] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [JobTaskDetail]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeJobTaskDetail.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeLocalBackup: FfiConverterRustBuffer {
     typealias SwiftType = [LocalBackup]
 
@@ -8127,6 +8765,56 @@ fileprivate struct FfiConverterSequenceTypePendingCount: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypePendingCount.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePlanSegment: FfiConverterRustBuffer {
+    typealias SwiftType = [PlanSegment]
+
+    public static func write(_ value: [PlanSegment], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePlanSegment.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PlanSegment] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PlanSegment]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePlanSegment.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePlanSegmentInput: FfiConverterRustBuffer {
+    typealias SwiftType = [PlanSegmentInput]
+
+    public static func write(_ value: [PlanSegmentInput], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePlanSegmentInput.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PlanSegmentInput] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PlanSegmentInput]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePlanSegmentInput.read(from: &buf))
         }
         return seq
     }
@@ -8830,6 +9518,81 @@ public func listVideoJobs(limit: UInt32)throws  -> [VideoJobView]  {
 })
 }
 /**
+ * Cancels a job: agents can no longer claim, submit, render or publish it.
+ */
+public func cancelVideoJob(id: String)throws  -> VideoJobView  {
+    return try  FfiConverterTypeVideoJobView_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_cancel_video_job(
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+/**
+ * A job with each role's work in plain words, the plan as segments and the rendered file.
+ */
+public func getVideoJob(id: String)throws  -> VideoJobDetail  {
+    return try  FfiConverterTypeVideoJobDetail_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_get_video_job(
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+/**
+ * Renders the job's current plan into Kshan's exports folder and returns the new file's path.
+ * The owner's click on Render is the approval. ffmpeg runs at low priority.
+ */
+public func renderJob(id: String, sink: ProgressSink)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_render_job(
+        FfiConverterString.lower(id),
+        FfiConverterTypeProgressSink_lower(sink),uniffiCallStatus
+    )
+})
+}
+/**
+ * Lets Kshan's built-in Claude (the owner's API key) do the open roles of job `id`. See `run_crew_with`.
+ */
+public func runBuiltinCrew(id: String, sink: ProgressSink)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_run_builtin_crew(
+        FfiConverterString.lower(id),
+        FfiConverterTypeProgressSink_lower(sink),uniffiCallStatus
+    )
+})
+}
+/**
+ * Starts a video job as the owner. Clips are absolute paths of local video files (camera clips
+ * are copied to this Mac first), checked like the MCP tool checks them. Aspect "16:9", "9:16" or "1:1".
+ */
+public func startVideoJob(prompt: String, clipPaths: [String], aspect: String)throws  -> VideoJobView  {
+    return try  FfiConverterTypeVideoJobView_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_start_video_job(
+        FfiConverterString.lower(prompt),
+        FfiConverterSequenceString.lower(clipPaths),
+        FfiConverterString.lower(aspect),uniffiCallStatus
+    )
+})
+}
+/**
+ * The owner's edit of the editor's plan: checked like `propose_edit`, saved only when it passes.
+ * `aspect` None keeps the plan's aspect.
+ */
+public func updateJobPlan(id: String, segments: [PlanSegmentInput], aspect: String?)throws  -> PlanCheck  {
+    return try  FfiConverterTypePlanCheck_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_update_job_plan(
+        FfiConverterString.lower(id),
+        FfiConverterSequenceTypePlanSegmentInput.lower(segments),
+        FfiConverterOptionString.lower(aspect),uniffiCallStatus
+    )
+})
+}
+/**
  * Reads a DJI .SRT flight log into per-second samples.
  */
 public func readFlightLog(path: String)throws  -> [FlightSample]  {
@@ -9475,6 +10238,24 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_list_video_jobs() != 18217) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_cancel_video_job() != 4080) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_get_video_job() != 7791) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_render_job() != 42425) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_run_builtin_crew() != 2276) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_start_video_job() != 9447) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_update_job_plan() != 4669) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_read_flight_log() != 34220) {

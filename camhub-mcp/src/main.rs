@@ -335,6 +335,7 @@ fn submit_task(args: &Value) -> Result<Done, String> {
 fn job_plan(args: &Value) -> Result<studio::EditPlan, String> {
     let id = str_arg(args, "job_id")?;
     let job = Board::app().get_job(&id).map_err(|e| e.to_string())?;
+    job.ensure_open().map_err(|e| e.to_string())?;
     let plan = job.editor_plan().ok_or_else(|| format!("job {id} has no editor plan yet"))?;
     if let Some(p) = args.get("plan").filter(|p| !p.is_null()) {
         if studio::parse_plan(p)? != plan {

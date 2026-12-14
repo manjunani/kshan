@@ -17,7 +17,7 @@ enum GlossaryTerm: String, CaseIterable {
     // Live
     case streamKey, streamURL, bitrate, uploadSpeed
     // Agents
-    case agent, mcp, terminal, videoJob, auditLog
+    case agent, mcp, terminal, videoJob, auditLog, editPlan, builtinCrew
 }
 
 struct GlossaryEntry {
@@ -136,6 +136,10 @@ enum Glossary {
             text: "One video that several AI agents make together from a single request. Each agent takes a role: finding moments, editing, writing or reviewing."),
         .auditLog: GlossaryEntry(title: "Request history (audit log)",
             text: "A list of every request AI agents sent to Kshan. It shows when, which app, what it asked for and whether it was allowed."),
+        .editPlan: GlossaryEntry(title: "Edit plan",
+            text: "The list of parts that make up an edited video: which clip, where each part starts and ends, and in what order. Kshan makes the video from it; your clips are never changed."),
+        .builtinCrew: GlossaryEntry(title: "Built-in crew",
+            text: "Kshan's own Claude doing the roles of a video job for you: it finds the best moments, plans the cut, writes the title and checks the plan. It uses your Claude key and never saves or uploads the video; you do that."),
     ]
 
     static func entry(_ term: GlossaryTerm) -> GlossaryEntry {
