@@ -22,14 +22,15 @@ fi
 cargo build -p camhub_core $FLAG
 cargo build -p uniffi-bindgen
 
-LIB="target/$PROFILE/libcamhub_core.a"
-DYLIB="target/$PROFILE/libcamhub_core.dylib"
+TARGET="${CARGO_TARGET_DIR:-target}"
+LIB="$TARGET/$PROFILE/libcamhub_core.a"
+DYLIB="$TARGET/$PROFILE/libcamhub_core.dylib"
 GEN="build/generated"
 rm -rf "$GEN" build/CamHubCoreFFI.xcframework
 mkdir -p "$GEN/headers"
 
 # Library mode reads the UniFFI metadata from the compiled library.
-target/debug/uniffi-bindgen generate --library "$DYLIB" --language swift --out-dir "$GEN"
+"$TARGET"/debug/uniffi-bindgen generate --library "$DYLIB" --language swift --out-dir "$GEN"
 
 mv "$GEN"/*.h "$GEN/headers/"
 # Swift Package Manager wants the module map named module.modulemap.

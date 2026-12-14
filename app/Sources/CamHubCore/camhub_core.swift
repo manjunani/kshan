@@ -9452,6 +9452,60 @@ public func testDestination(id: String) -> TestResult  {
     )
 })
 }
+public func backupPlanSource(sourceId: String, paths: [String]?, destinationIds: [String]?)throws  -> BackupPlan  {
+    return try  FfiConverterTypeBackupPlan_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_backup_plan_source(
+        FfiConverterString.lower(sourceId),
+        FfiConverterOptionSequenceString.lower(paths),
+        FfiConverterOptionSequenceString.lower(destinationIds),uniffiCallStatus
+    )
+})
+}
+/**
+ * Moves files of a saved card or folder to the Trash (see [`BackupManager::delete_source_files`]).
+ */
+public func deleteSourceFiles(sourceId: String, paths: [String], requireVerified: Bool)throws  -> DeleteReport  {
+    return try  FfiConverterTypeDeleteReport_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_delete_source_files(
+        FfiConverterString.lower(sourceId),
+        FfiConverterSequenceString.lower(paths),
+        FfiConverterBool.lower(requireVerified),uniffiCallStatus
+    )
+})
+}
+public func runBackupSource(sourceId: String, paths: [String]?, destinationIds: [String]?, observer: BackupObserver)throws  -> BackupReport  {
+    return try  FfiConverterTypeBackupReport_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_run_backup_source(
+        FfiConverterString.lower(sourceId),
+        FfiConverterOptionSequenceString.lower(paths),
+        FfiConverterOptionSequenceString.lower(destinationIds),
+        FfiConverterTypeBackupObserver_lower(observer),uniffiCallStatus
+    )
+})
+}
+/**
+ * Files of a saved card or folder as backup items (fast: no video probing). `path` is the
+ * absolute file path; `created_unix` the modification time.
+ */
+public func sourceBackupItems(sourceId: String)throws  -> [MediaItem]  {
+    return try  FfiConverterSequenceTypeMediaItem.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_source_backup_items(
+        FfiConverterString.lower(sourceId),uniffiCallStatus
+    )
+})
+}
+public func sourceBackupStatus(sourceId: String)throws  -> [ClipBackupStatus]  {
+    return try  FfiConverterSequenceTypeClipBackupStatus.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_source_backup_status(
+        FfiConverterString.lower(sourceId),uniffiCallStatus
+    )
+})
+}
 /**
  * True when a key is in the Keychain or in `ANTHROPIC_API_KEY`.
  */
@@ -10234,6 +10288,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_test_destination() != 9970) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_backup_plan_source() != 34456) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_delete_source_files() != 35074) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_run_backup_source() != 18723) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_source_backup_items() != 22488) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_source_backup_status() != 47524) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_has_anthropic_key() != 19758) {
