@@ -261,6 +261,7 @@ struct BackupView: View {
     @State private var adding: AddKind?
     @State private var lastPicked: String?
     @State private var autoOn = false
+    @State private var removing: Destination?
 
     enum AddKind: String, Identifiable { case folder, smb, s3; var id: String { rawValue } }
 
@@ -294,6 +295,17 @@ struct BackupView: View {
         }
         .onChange(of: app.media.count) { _, _ in center.loadStatus(camera: app.camera) }
         .sheet(item: $adding) { kind in AddDestinationSheet(kind: kind) { center.loadDestinations() } }
+        .confirmationDialog("Remove \(removing?.name ?? "this destination") from Kshan?",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove destination", role: .destructive) {
+                if let d = removing { center.remove(d.id) }
+                removing = nil
+            }
+            Button("Cancel", role: .cancel) { removing = nil }
+        } message: {
+            Text("Kshan stops copying to it and forgets its settings and saved password. Files already copied there stay where they are.")
+        }
         .sheet(item: $center.summary) { s in BackupSummarySheet(summary: s).environmentObject(app) }
     }
 
@@ -338,21 +350,34 @@ struct BackupView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Toggle("", isOn: Binding(get: { on }, set: { v in if v { center.chosen.insert(d.id) } else { center.chosen.remove(d.id) } }))
-                    .toggleStyle(.switch).labelsHidden().disabled(center.running)
-                    .help("Copy to this destination in this backup")
+                VStack(alignment: .trailing, spacing: DS.s2) {
+                    Toggle("", isOn: Binding(get: { on }, set: { v in if v { center.chosen.insert(d.id) } else { center.chosen.remove(d.id) } }))
+                        .toggleStyle(.switch).labelsHidden().disabled(center.running)
+                        .help("Copy to this destination in this backup")
+                    Menu {
+                        destinationMenu(d)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Test, change or remove this destination")
+                    .accessibilityLabel("More for \(d.name)")
+                }
             }
         }
         .overlay(RoundedRectangle(cornerRadius: DS.radiusCard).stroke(on ? DS.accent : .clear, lineWidth: 1.5))
-        .contextMenu {
-            Button("Test connection") { Task { await center.test(d.id) } }
-            Button(d.enabled ? "Leave out of automatic backups" : "Use in automatic backups") { center.setEnabled(d.id, !d.enabled) }
-            if case .folder(let path) = d.kind {
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-            }
-            Divider()
-            Button("Remove from Kshan (files stay)", role: .destructive) { center.remove(d.id) }
+        .contextMenu { destinationMenu(d) }
+    }
+
+    @ViewBuilder private func destinationMenu(_ d: Destination) -> some View {
+        Button("Test connection") { Task { await center.test(d.id) } }
+        Button(d.enabled ? "Leave out of automatic backups" : "Use in automatic backups") { center.setEnabled(d.id, !d.enabled) }
+        if case .folder(let path) = d.kind {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
         }
+        Divider()
+        Button("Remove destination…", role: .destructive) { removing = d }
+            .disabled(center.running)
     }
 
     private var addCard: some View {
