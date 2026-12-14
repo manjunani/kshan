@@ -4,10 +4,12 @@ Agent Link lets your own AI agents use Kshan's camera, with you in control. `ksh
 local MCP server (stdio), so any agent that speaks MCP can use it.
 
 - **Off by default.** Open the **Agents** screen in the sidebar and turn on **Let my agents use Kshan**. With the switch off every Agent Link action fails with "Agent Link is off".
-- **Approval.** `snapshot`, `record_clip`, `render_edit` and `publish_video` wait for Approve or Deny
-  in the app. No answer within 60 seconds counts as a denial. Nothing is ever posted without a tap.
-  `delete_from_camera` does not wait: it leaves a delete request that stays until you approve or
-  decline it on the **Backup** page; only then are clips deleted.
+- **Approval.** By default `snapshot`, `record_clip`, `render_edit`, `export_clip`,
+  `publish_video`, `add_source`, `remove_source` and `set_recipe_enabled` wait for Approve or Deny
+  in the app. No answer within 60 seconds counts as a denial. `delete_from_camera` does not wait: it
+  leaves a delete request that stays until you approve or decline it on the **Backup** page; only
+  then are clips deleted. You can change all of this per agent under **Agents → Rules** (see
+  [Rules](#rules)).
 - **Audit.** Every request is logged with time, caller, tool, decision and result size, and shown in
   the app (Agents screen → **Request history (audit log)…**).
 - **Storage.** Settings, pending approvals and the audit log are in
@@ -62,12 +64,106 @@ and Cursor (`~/.cursor/mcp.json`):
 | `start_backup {paths?, destination_ids?}` | no | starts one background backup, returns a `job_id` |
 | `backup_progress {job_id}` | no | state, clips by phase, current clip, bytes and speed per destination, final report |
 | `cancel_backup {job_id}` | no | stops the job; no partial file is left under a clip's name |
-| `delete_from_camera {paths}` | request | never deletes: sends a delete request that you approve or decline on the Backup page; only clips with a verified backup copy are accepted, and each is checked again when you approve |
+| `delete_from_camera {paths}` | request | sends a delete request that you approve or decline on the Backup page; only clips with a verified backup copy are accepted, and each is checked again when you approve. Set to Allow, the checked clips are deleted at once |
+| `list_sources` | no | SD cards and folders added to Kshan: id, path, label, when added |
+| `add_source {path, label?}` | yes | adds a folder to the library, returns its id |
+| `remove_source {id}` | yes | removes a folder from the library; its files stay |
+| `list_library {include?}` | no | camera clips with backup status (`backed_up`, verified and missing destination ids), clips in added folders (at most 500), backed-up copies on this Mac; `include` picks some of `camera`, `folders`, `backups` |
+| `export_clip {path, start_s, end_s, aspect?, name?}` | yes | a trimmed copy of a local clip in 16:9, 9:16 or 1:1 in the exports folder, returns its path; checked before you are asked |
+| `list_recipes` | no | your recipes: id, name, on or off, what it does, last run and result |
+| `set_recipe_enabled {id, enabled}` | yes | turns a recipe on or off |
+| `get_rules` | no | the rules for this agent: mode per tool, limits, fixed protections. Read-only: no tool changes rules |
+
+"Approval" is the default. Your rules can change it per tool and per agent, except where noted under
+[Rules](#rules).
 
 The server also offers one MCP prompt, `one_prompt_video` (see below).
 
 The caller shown in the prompt and the audit log is the MCP client's `clientInfo.name`, marked
 "(self-reported)" because it is not verified. Keep the Kshan app open: it shows the prompts.
+
+## Rules
+
+**Agents → Rules** decides what each agent may do. Every tool has one of three modes:
+
+- **Allow**: runs at once and is logged.
+- **Ask me**: waits for Approve or Deny in the bar at the top of the app.
+- **Never**: refused with a clear message, for example "Not allowed: the owner's rules in Kshan say
+  my-agent (self-reported) may never do this (record a clip)."
+
+There is one rule set for everyone and, optionally, one per agent. An agent's set replaces the
+rules for everyone for that agent; agents are matched by the name they report (without
+"(self-reported)", any case). Names are not verified: any app can use any name, so keep risky
+actions on **Ask me** in the rules for everyone. The defaults keep the behaviour from before rules
+existed (table above).
+
+Limits, per rule set:
+
+- **Daily limit**: most GB copied by backups (`start_backup`, counted when it starts) plus rendered
+  by `render_edit` and `export_clip` per day. Past it those tools are refused until midnight.
+- **Quiet hours**: no actions from a start time to an end time (it may cross midnight). Reading
+  stays allowed.
+- **Backup places**: the destinations backups may use. `start_backup` with another destination is
+  refused; without `destination_ids` it uses only the allowed ones.
+
+Protections no rule can weaken:
+
+- A clip is deleted from the camera only when it has a checked backup copy, whatever the rule.
+- Uploading as `public` always asks, even when `publish_video` is set to Allow (Allow covers
+  `private` and `unlisted`).
+- Agents can read the rules with `get_rules` but there is no tool to change them.
+
+Every decision is in the audit log: `auto` or `allowed` (ran without asking), `approved`,
+`denied`, `expired`, `blocked` (refused by a rule), `requested` (a delete request) or `error`.
+Rules are stored in `<data folder>/harness/rules.json`, daily counts in `harness/usage.json`. A
+broken rules file counts as the defaults.
+
+## Recipes
+
+**Agents → Recipes** lists automations: **When** something happens, **then** Kshan does something.
+They run inside the Kshan app while it is open.
+
+| When | Event |
+|---|---|
+| The camera is plugged in | the app connects to a camera (once per connection) |
+| A backup finishes | the app's auto-backup or a recipe's backup finished |
+| New clips are on the camera | a connected camera has clips without a checked copy |
+| You add an SD card or folder | a new source appears (from the app or an agent) |
+| A video job is finished | a job is rendered or published |
+| Every day at a time | within an hour after that time, once a day |
+
+| Then | Does |
+|---|---|
+| Back up new clips | backs up to the switched-on places (the rules may narrow them) |
+| Find the best moments | `find_highlights` on the event's clips, else the newest backed-up clips |
+| Draft a video | starts a video job; Kshan's built-in crew drafts it when a Claude key is set, otherwise the job waits for a connected agent |
+| Tell me | a macOS notification |
+| Remind me about clips not backed up | a notification when clips on the camera have no copy |
+| Suggest freeing camera space | a notification naming clips that are safely backed up. It never deletes |
+
+Three ready recipes ship, all off: **Back up when the camera is plugged in**, **Draft a reel after a
+backup** (30 seconds, 9:16) and **Evening backup reminder** (21:00). Each card has a switch, the
+recipe in plain words, the last run and its result, and **Run now**.
+
+Recipes follow the same rules as agents, as the caller `Recipe: <name>`: Never stops the recipe,
+Ask me waits for the approvals bar (also while Agent Link is off), and quiet hours and the daily
+limit apply. The same recipe never runs twice at once. A backup a recipe finishes is itself a
+"backup finished" event, so recipes can chain, at most three deep. Agents can list recipes and
+turn them on or off (`set_recipe_enabled`, Ask me by default) but cannot create or change them.
+
+Stored in `<data folder>/harness/recipes.json`; what the scheduler has already seen in
+`harness/state.json`.
+
+## Timeline
+
+**Agents → Timeline** is one feed, newest first, of what happened: agent requests (the audit log),
+recipe runs, your changes, backups the app finished, delete requests and video jobs (started,
+rendered, uploaded, cancelled). Filter by **You**, **Agents** or **Recipes**; **Show older** pages
+back.
+
+**Undo** appears where it is cheap and safe: turn a recipe off, cancel a video job, remove an SD
+card or folder from Kshan (its files stay). Deleted clips cannot be brought back, and the feed says
+so. Undo is recorded in the feed too.
 
 ## Agent editing
 
@@ -206,5 +302,6 @@ plus rename, under a file lock).
 ## Tests
 
 `cargo test -p camhub_core --test mcp --test agentlink --test mcp_studio --test studio --test crew
---test crew_publish --test crew_app --test mcp_crew --test mcp_backup` runs offline against a fake camera and a mock YouTube server on
+--test crew_publish --test crew_app --test mcp_crew --test mcp_backup --test mcp_harness
+--test harness_rules --test harness_recipes --test harness_timeline` runs offline against a fake camera and a mock YouTube server on
 127.0.0.1 (`crew_app` uses a mock Claude server for the built-in crew). Nothing is uploaded for real. The rendering parts need `ffmpeg` (Homebrew's works) and are skipped without it.

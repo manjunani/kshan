@@ -14,6 +14,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Back up from an SD card reader, a drone's card or any folder, with no camera connected: a
   **Back up from** picker on the Backup page, **Back up (N)** and backup chips in Library's card view,
   backed-up files moved to the Trash on request, and a banner offering to add a newly inserted card.
+- Kshan as its own agent harness: **Agents → Rules** (Allow / Ask me / Never per tool, per agent, with
+  a daily GB limit, quiet hours and allowed backup places), **Recipes** (When → Then automations,
+  three ready ones, off by default), **Timeline** (one feed with Undo), and new MCP tools
+  `list_sources`, `add_source`, `remove_source`, `list_library`, `export_clip`, `list_recipes`,
+  `set_recipe_enabled` and `get_rules`.
 
 ## [0.1.7] - 2026-12-14
 
