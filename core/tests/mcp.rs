@@ -95,9 +95,11 @@ fn mcp_server_tools_approvals_and_audit() {
     assert_eq!(
         names,
         [
-            "backup_progress", "backup_status", "camera_status", "cancel_backup", "claim_task", "delete_from_camera",
-            "find_highlights", "get_video_job", "latest_take_feedback", "list_clips", "list_destinations", "propose_edit",
-            "publish_video", "record_clip", "render_edit", "snapshot", "start_backup", "start_video_job", "submit_task"
+            "add_source", "backup_progress", "backup_status", "camera_status", "cancel_backup", "claim_task",
+            "delete_from_camera", "export_clip", "find_highlights", "get_rules", "get_video_job", "latest_take_feedback",
+            "list_clips", "list_destinations", "list_library", "list_recipes", "list_sources", "propose_edit",
+            "publish_video", "record_clip", "remove_source", "render_edit", "set_recipe_enabled", "snapshot",
+            "start_backup", "start_video_job", "submit_task"
         ]
     );
 
