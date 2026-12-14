@@ -122,6 +122,25 @@ impl FolderStore {
                 }
             }
         }
+        // Folders of deeper clips (SD card and folder sources: "Card-1A2B/DCIM/100GOPRO/x.MP4"),
+        // only when every level is a real folder (no symlinks).
+        for c in clips {
+            let Some((parent, _)) = c.path.rsplit_once('/') else { continue };
+            if !parent.contains('/') || dirs.iter().any(|(_, p)| p.strip_suffix('/') == Some(parent)) {
+                continue;
+            }
+            if parent.split('/').any(|s| s.is_empty() || s == "..") {
+                continue;
+            }
+            let mut dir = self.root.clone();
+            let real = parent.split('/').all(|s| {
+                dir.push(s);
+                std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
+            });
+            if real {
+                dirs.push((dir, format!("{parent}/")));
+            }
+        }
         let mut freed = 0u64;
         for (dir, prefix) in dirs {
             freed += self.clean_dir(&dir, &prefix, clips, verified, now);

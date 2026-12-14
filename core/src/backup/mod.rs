@@ -37,6 +37,15 @@
 //!   delete requests made by agents (MCP `delete_from_camera`) wait for the owner here
 //! - `local_backups() -> [LocalBackup]` verified copies readable on this Mac
 //!
+//! SD cards, drone cards and folders (saved sources, no camera needed; see `source.rs` for the
+//! index key `<source name>/<path inside it>` and the destination layout):
+//! - `source_backup_items(source_id) -> [MediaItem]` (path = absolute file path)
+//! - `backup_plan_source(source_id, paths, destination_ids) -> BackupPlan`
+//! - `run_backup_source(source_id, paths, destination_ids, observer) -> BackupReport`
+//! - `source_backup_status(source_id) -> [ClipBackupStatus]`
+//! - `delete_source_files(source_id, paths, require_verified) -> DeleteReport` moves files to the
+//!   Trash, only those with a checked copy on every switched-on destination when required
+//!
 //! Storage: `data_dir()/destinations.json` holds names, kinds, paths and Keychain account ids only
 //!; secrets live in the Keychain under service "io.github.manjunani.kshan", account "dest:<id>".
 //! `data_dir()/backup.db` (SQLite, WAL) holds verified copies, pending S3 multipart uploads and
@@ -57,10 +66,12 @@ mod folder;
 mod index;
 mod s3;
 pub mod smb;
+mod source;
 mod space;
 
 pub use destination::{KeychainStore, MemoryStore, SecretStore};
 pub use engine::{ChunkHook, ChunkStats, CHANNEL_CAP, CHUNK, PROGRESS_INTERVAL};
+pub use source::{diskutil_volume_uuid, key_base, move_to_trash, trash_dir_for, FolderSource};
 pub use space::{human_bytes, BackupPlan, DestinationSpace, FreeSpaceProbe, StatvfsProbe, HEADROOM_BYTES};
 
 use crate::camera::{Camera, MediaItem};
