@@ -262,6 +262,7 @@ struct BackupView: View {
     @State private var lastPicked: String?
     @State private var autoOn = false
     @State private var removing: Destination?
+    @State private var freeUp: FreeUpList?
 
     enum AddKind: String, Identifiable { case folder, smb, s3; var id: String { rawValue } }
 
@@ -307,6 +308,7 @@ struct BackupView: View {
             Text("Kshan stops copying to it and forgets its settings and saved password. Files already copied there stay where they are.")
         }
         .sheet(item: $center.summary) { s in BackupSummarySheet(summary: s).environmentObject(app) }
+        .sheet(item: $freeUp) { f in FreeUpSheet(list: f).environmentObject(app) }
     }
 
     // MARK: Destinations
@@ -450,6 +452,11 @@ struct BackupView: View {
             HStack {
                 SectionTitle("Clips on the camera", systemImage: "film.stack")
                 Spacer()
+                Button {
+                    openFreeUp()
+                } label: { Label("Free up camera space…", systemImage: "sdcard") }
+                .disabled(!app.isConnected || center.running || center.chosen.isEmpty)
+                .help("Delete from the camera the clips that already have a checked copy on every destination you picked")
                 Picker("", selection: $center.filter) {
                     ForEach(BackupCenter.Filter.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -585,6 +592,18 @@ struct BackupView: View {
         }
     }
 
+    private func openFreeUp() {
+        let media = app.media
+        let dests = Array(center.chosen)
+        let names = center.destinations.filter { center.chosen.contains($0.destination.id) }.map { $0.destination.name }
+        Task {
+            let paths = (try? await runCore(qos: .utility) { try deletableClips(clips: media, destinationIds: dests) }) ?? []
+            let set = Set(paths)
+            let items = media.filter { set.contains($0.path) }
+            freeUp = FreeUpList(items: items, destinationNames: names)
+        }
+    }
+
     private func startBackup(_ paths: [String]?) {
         guard let cam = app.camera else { return }
         let media = app.media
@@ -664,6 +683,88 @@ struct ClipThumb: View {
             let path = item.path
             image = await Thumbnails.load(key: key, limiter: Thumbnails.cameraLimiter) { try cam.thumbnail(path: path) }
         }
+    }
+}
+
+// MARK: - Free up camera space
+
+struct FreeUpList: Identifiable {
+    let id = UUID()
+    let items: [MediaItem]
+    let destinationNames: [String]
+}
+
+/// Lists the camera clips that have a checked copy on every chosen destination and deletes the ticked ones.
+struct FreeUpSheet: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let list: FreeUpList
+    @State private var chosen: Set<String> = []
+    @State private var confirm = false
+    @State private var deleting = false
+    @State private var result: String?
+
+    private var bytes: UInt64 { list.items.filter { chosen.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.s4) {
+            Text("Free up space on the camera").font(DS.pageTitle)
+            if list.items.isEmpty {
+                Text("No clip has a checked copy on every destination you picked (\(list.destinationNames.joined(separator: ", "))) yet. Back them up first.")
+                    .foregroundStyle(DS.textMuted)
+            } else {
+                Text("These \(list.items.count) clips have a checked copy on \(list.destinationNames.joined(separator: ", ")), so deleting them from the camera's memory card is safe.")
+                    .foregroundStyle(DS.textMuted)
+                HStack {
+                    Button(chosen.count == list.items.count ? "Select none" : "Select all") {
+                        chosen = chosen.count == list.items.count ? [] : Set(list.items.map(\.path))
+                    }
+                    Spacer()
+                    Text("\(chosen.count) clips · \(bytes.gigabytes)").font(DS.meta.monospacedDigit()).foregroundStyle(DS.textMuted)
+                }
+                List(list.items, id: \.path) { item in
+                    Toggle(isOn: Binding(get: { chosen.contains(item.path) },
+                                         set: { v in if v { chosen.insert(item.path) } else { chosen.remove(item.path) } })) {
+                        HStack {
+                            Text(item.name).font(DS.body.monospaced())
+                            Spacer()
+                            Text(item.sizeBytes.gigabytes).font(DS.meta).foregroundStyle(DS.textMuted)
+                        }
+                    }
+                }
+                .frame(minHeight: 160, maxHeight: 300)
+            }
+            if let result { Banner(result, state: .ok) }
+            HStack {
+                Spacer()
+                Button(result == nil ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                if !list.items.isEmpty && result == nil {
+                    Button("Delete \(chosen.count) from camera…", role: .destructive) { confirm = true }
+                        .buttonStyle(.borderedProminent).tint(DS.bad)
+                        .disabled(chosen.isEmpty || deleting || app.camera == nil)
+                }
+            }
+        }
+        .padding(DS.s5)
+        .frame(width: 560)
+        .onAppear { chosen = Set(list.items.map(\.path)) }
+        .confirmationDialog("Delete \(chosen.count) clips (\(bytes.gigabytes)) from the camera?", isPresented: $confirm) {
+            Button("Delete \(chosen.count) clips", role: .destructive) { Task { await delete() } }
+        } message: {
+            Text("Each one has a checked copy in your backup. The files on the camera's memory card are deleted for good. Kshan skips any clip that has no checked copy.")
+        }
+    }
+
+    private func delete() async {
+        guard let cam = app.camera else { return }
+        deleting = true
+        if let r = await BackupCenter.shared.deleteFromCamera(camera: cam, paths: Array(chosen)) {
+            result = "Deleted \(r.deleted.count) clips from the camera." + (r.skipped.isEmpty ? "" : " Kept \(r.skipped.count) without a checked copy.")
+                + (r.errors.isEmpty ? "" : " " + r.errors.joined(separator: "; "))
+        }
+        deleting = false
+        await app.loadMedia()
+        BackupCenter.shared.loadStatus(camera: app.camera)
     }
 }
 
