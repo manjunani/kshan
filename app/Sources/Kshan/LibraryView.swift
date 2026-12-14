@@ -538,6 +538,7 @@ struct OfflineDetail: View {
     let backup: LocalBackup
     @State private var player: AVPlayer?
     @State private var image: NSImage?
+    @State private var showAgent = false
 
     private var isPhoto: Bool { backup.localFile.lowercased().hasSuffix(".jpg") }
 
@@ -557,11 +558,20 @@ struct OfflineDetail: View {
                     Text("Copy checked \(Date(timeIntervalSince1970: TimeInterval(backup.verifiedAt)).formatted(date: .abbreviated, time: .shortened))")
                         .font(DS.meta).foregroundStyle(DS.textMuted)
                 }
-                Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: backup.localFile)]) } label: {
-                    Label("Reveal in Finder", systemImage: "folder")
+                HStack(spacing: DS.s2) {
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: backup.localFile)]) } label: {
+                        Label("Reveal in Finder", systemImage: "folder")
+                    }
+                    if !isPhoto {
+                        Button { showAgent = true } label: { Label("Edit with an agent…", systemImage: "sparkles") }
+                            .help("Hand this clip to an agent to make an edited video")
+                    }
                 }
             }
             .padding(DS.s4)
+        }
+        .sheet(isPresented: $showAgent) {
+            AgentEditSheet(clips: [AgentClip(name: URL(fileURLWithPath: backup.localFile).lastPathComponent, localPath: backup.localFile)])
         }
         .task {
             if isPhoto {

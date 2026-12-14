@@ -313,7 +313,14 @@ struct VideoJobPage: View {
                 Button { link.openJobID = nil } label: { Label("All agents", systemImage: "chevron.left") }
                     .keyboardShortcut(.escape, modifiers: [])
                     .help("Back to the Agents page (Esc)")
-                if let d = detail { StatusChip(Self.statusText(d.job.status), state: Self.statusState(d.job.status)) }
+                if let d = detail {
+                    StatusChip(Self.statusText(d.job.status), state: Self.statusState(d.job.status))
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(d.job.id, forType: .string)
+                    } label: { Label("Copy job ID", systemImage: "doc.on.doc") }
+                    .help("Job ID \(d.job.id). Give it to your agent so it can work on this job.")
+                }
                 Button { Task { await load(force: true) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .keyboardShortcut("r", modifiers: .command).help("Read the job again (⌘R)")
             }
