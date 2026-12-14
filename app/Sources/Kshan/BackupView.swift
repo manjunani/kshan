@@ -76,20 +76,15 @@ final class BackupCenter: ObservableObject {
     @Published var deleteRequests: [DeleteRequest] = []
 
     private var observer: BackupRunObserver?
-    private var chosenInitialised = false
 
     func loadDestinations() {
         Task {
             do {
                 let list = try await runCore(qos: .utility) { try listDestinationsWithSpace() }
                 destinations = list
-                let ids = Set(list.map { $0.destination.id })
-                if !chosenInitialised {
-                    chosen = Set(list.filter { $0.destination.enabled }.map { $0.destination.id })
-                    chosenInitialised = true
-                } else {
-                    chosen = chosen.intersection(ids)
-                }
+                // One switch per destination: switched on means "back up here", for backups you start
+                // and for automatic ones. The same rule decides "Backed up" in Library and here.
+                chosen = Set(list.filter { $0.destination.enabled }.map { $0.destination.id })
             } catch { self.error = friendlyError(error) }
         }
     }
@@ -137,12 +132,14 @@ final class BackupCenter: ObservableObject {
     func setEnabled(_ id: String, _ on: Bool) {
         do { try setDestinationEnabled(id: id, enabled: on) } catch { self.error = friendlyError(error) }
         loadDestinations()
+        BackupStatusStore.shared.invalidate()
     }
 
     func remove(_ id: String) {
         do { try removeDestination(id: id) } catch { self.error = friendlyError(error) }
         chosen.remove(id)
         loadDestinations()
+        BackupStatusStore.shared.invalidate()
     }
 
     private func log(_ text: String, _ state: StatusState) {
@@ -316,7 +313,7 @@ struct BackupView: View {
     private var destinationsSection: some View {
         VStack(alignment: .leading, spacing: DS.s2) {
             SectionTitle("Where to copy", systemImage: "externaldrive.connected.to.line.below")
-            Text("Tick every place this backup should go. Kshan copies each clip straight from the camera to all of them at once, then reads every copy back to check it.")
+            Text("Switch on every place your clips should go. Kshan copies each clip straight from the camera to all of them at once and reads every copy back to check it. A clip counts as backed up when every switched-on destination has a checked copy.")
                 .font(DS.meta).foregroundStyle(DS.textMuted)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: DS.s3)], spacing: DS.s3) {
                 ForEach(center.destinations, id: \.destination.id) { d in destinationCard(d) }
@@ -353,9 +350,9 @@ struct BackupView: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: DS.s2) {
-                    Toggle("", isOn: Binding(get: { on }, set: { v in if v { center.chosen.insert(d.id) } else { center.chosen.remove(d.id) } }))
+                    Toggle("", isOn: Binding(get: { on }, set: { v in center.setEnabled(d.id, v) }))
                         .toggleStyle(.switch).labelsHidden().disabled(center.running)
-                        .help("Copy to this destination in this backup")
+                        .help(on ? "Backups go here. Switch off to leave this destination out." : "Switched off: backups skip this destination.")
                     Menu {
                         destinationMenu(d)
                     } label: {
@@ -373,7 +370,6 @@ struct BackupView: View {
 
     @ViewBuilder private func destinationMenu(_ d: Destination) -> some View {
         Button("Test connection") { Task { await center.test(d.id) } }
-        Button(d.enabled ? "Leave out of automatic backups" : "Use in automatic backups") { center.setEnabled(d.id, !d.enabled) }
         if case .folder(let path) = d.kind {
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
         }
@@ -541,7 +537,7 @@ struct BackupView: View {
             Toggle("Back up new clips when the camera is plugged in", isOn: Binding(
                 get: { autoOn },
                 set: { v in autoOn = v; Task { try? await runCore { try setAutoBackupEnabled(enabled: v) } } }))
-            Text("Runs once each time you connect the camera, to every destination switched on for automatic backups (right-click a destination to change). It checks there is enough space first.")
+            Text("Runs once each time you connect the camera, to every destination that is switched on above. It checks there is enough space first.")
                 .font(DS.meta).foregroundStyle(DS.textMuted)
             if let s = app.autoBackupStatus { StatusChip(s, state: app.autoBackupRunning ? .running : .info) }
         }

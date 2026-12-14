@@ -92,7 +92,12 @@ struct LibraryView: View {
     @ObservedObject private var store = BackupStatusStore.shared
     @State private var source: LibrarySource?
     @State private var focus: String?
-    @State private var picked: Set<String> = []
+    /// Picked clips are shared with the Backup page, so a pick made in one tab shows in the other.
+    @ObservedObject private var center = BackupCenter.shared
+    private var picked: Set<String> {
+        get { center.picked }
+        nonmutating set { center.picked = newValue }
+    }
     @State private var anchor: String?
     @State private var offlineSelection: String?
     @State private var deleteCandidates: (safe: [String], unsafe: [String])?
@@ -265,7 +270,7 @@ struct LibraryView: View {
                                        message: "Record a clip on the Camera screen, then it shows up here.")
                                 .frame(minHeight: 260)
                         }
-                        CameraGrid(media: model.media, focus: $focus, picked: $picked, anchor: $anchor,
+                        CameraGrid(media: model.media, focus: $focus, picked: $center.picked, anchor: $anchor,
                                    onBackUp: { backUp($0) }, onDelete: { askDelete($0) })
                     }
                     .padding(DS.s4)

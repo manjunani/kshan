@@ -3,6 +3,15 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.7] - 2026-12-14
+
+### Changed
+- One meaning of "backed up" everywhere: a clip is **Backed up** in Library and on the Backup page only
+  when every switched-on destination has a checked copy; **On 1 of 2** shows when only some do.
+- One switch per destination: the switch on a destination card now decides where backups go, both
+  the ones you start and automatic ones (the separate automatic-backup setting is gone).
+- Picked clips are shared between Library and the Backup page.
+
 ## [0.1.6] - 2026-12-14
 
 ### Added
