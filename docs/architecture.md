@@ -103,21 +103,30 @@ afterwards muxed with the Mac microphone recording into one MP4 (`mux_take`).
 
 ### Backup
 
-1. **Plan** (`backup_plan`): list clips, find which lack a verified copy on each enabled
-   destination, and check free space. Folder and NAS destinations and the staging folder need the
-   bytes plus 2 GB; S3 has no known limit. If any is short, nothing runs.
-2. **Run** (`run_backup`, `run_backup_selected`, or `auto_backup_on_connect`): for each clip that
-   needs a copy, download it once to `<data dir>/staging` while hashing it (SHA-256), check its size,
-   then copy it to each destination that needs it.
-3. **Verify**: read each copy back and hash it. Only a copy whose size and SHA-256 match is recorded
-   in `backup.db`. Folder writes go through a `.part` file first.
+1. **Plan** (`backup_plan_to`, or `backup_plan` for every enabled destination): list clips, find
+   which lack a verified copy on each chosen destination, and check free space. Folder and NAS
+   destinations need the bytes plus 2 GB; S3 has no known limit. Nothing is staged on the Mac, so
+   the Mac's own disk is not checked. If any destination is short, nothing runs.
+2. **Run** (`run_backup_to` with a `BackupObserver`; the older `run_backup`, `run_backup_selected`
+   and `auto_backup_on_connect` wrap it): one run at a time. For each clip that needs a copy, one
+   reader thread streams it from the camera once, hashing it (SHA-256), and hands 4 MiB chunks to
+   every destination that needs it through bounded channels (4 chunks each), so memory stays small
+   whatever the clip size. One writer thread per destination writes at the same time: folders and
+   SMB through `<name>.part`, fsync and rename; S3 with one PUT up to 16 MiB, else a multipart
+   upload built from the chunks. Threads run at utility QoS. A failing destination drops out; the
+   others go on.
+3. **Verify**: read each copy back and hash it. Only a copy whose size and SHA-256 match the stream
+   is recorded in `backup.db` (SQLite, WAL).
 4. A destination that goes offline mid-run is skipped for the rest of the run; its clips stay
-   pending. The staged file is removed after each clip.
+   pending. Pause sleeps in 200 ms steps; cancel leaves no file under a clip's final name.
+5. **Delete from camera** (`deletable_clips`, `delete_clips`): only clips with a verified copy of
+   the same size. Agents can only ask (`delete_from_camera` records a request); the owner approves
+   it in the app (`pending_delete_requests`, `approve_delete_request`, `deny_delete_request`).
 
 Clips keep the camera's relative path (for example `100GOPRO/GX010001.MP4`) under the destination
 root, S3 prefix or SMB sub folder. SMB shares are mounted with macOS NetFS, or an existing mount is
-reused. S3 files over 100 MB use 16 MiB multipart uploads whose state is kept in `backup.db`, so an
-interrupted upload resumes.
+reused. S3 multipart state (upload id, each part's ETag and SHA-256) is kept in `backup.db`, so an
+interrupted upload resumes and skips parts already sent.
 
 ### Import
 
@@ -160,8 +169,8 @@ and audio level, and `make_reel` joins picked moments with VideoToolbox.
 | File | Contents |
 |---|---|
 | `destinations.json` | Backup destination names, kinds, paths, URLs, user names, access key IDs (no secrets) |
-| `backup.db` | SQLite: verified copies (clip, destination, size, SHA-256) and pending S3 multipart uploads |
-| `staging/` | One clip at a time during a backup |
+| `backup.db` | SQLite: verified copies (clip, destination, size, SHA-256), pending S3 multipart uploads and agents' delete-from-camera requests |
+| `thumbs/` | Cached thumbnails of imported clips (keyed by path, modification time and size) |
 | `autobackup.json` | Whether auto-backup is on |
 | `publish.json` | OAuth client IDs (no secrets) |
 | `publish.db` | SQLite: publish queue and resumable upload state |

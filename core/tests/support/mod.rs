@@ -6,7 +6,7 @@ use camhub_core::camera::{MediaItem, MediaKind};
 use camhub_core::common::ProgressSink;
 use camhub_core::error::{CamError, Result};
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,7 +18,9 @@ pub fn manager() -> (tempfile::TempDir, BackupManager) {
         let guard = std::env::temp_dir().join(format!("camhub-test-data-{}", std::process::id()));
         std::env::set_var("CAMHUB_DATA_DIR", guard);
     }
-    let m = BackupManager::new(dir.path().join("data"), Arc::new(MemoryStore::default()));
+    let mut m = BackupManager::new(dir.path().join("data"), Arc::new(MemoryStore::default()));
+    // Every progress event, so label-based cancels fire at exact byte counts.
+    m.set_progress_interval(std::time::Duration::ZERO);
     (dir, m)
 }
 
@@ -46,11 +48,16 @@ pub struct FakeSource {
     pub fetches: AtomicUsize,
     /// When set, a download fails (like a pulled cable) after this many bytes.
     pub fail_after: Mutex<Option<u64>>,
+    /// Sleep before each read (slow camera).
+    pub read_delay: Mutex<Option<std::time::Duration>>,
+    /// Paths whose delete the camera refuses.
+    pub refuse_delete: Mutex<Vec<String>>,
 }
 
 impl FakeSource {
     pub fn new(root: &Path) -> Self {
-        Self { root: root.to_path_buf(), fetches: AtomicUsize::new(0), fail_after: Mutex::new(None) }
+        Self { root: root.to_path_buf(), fetches: AtomicUsize::new(0), fail_after: Mutex::new(None),
+            read_delay: Mutex::new(None), refuse_delete: Mutex::new(Vec::new()) }
     }
 
     pub fn add(&self, path: &str, data: &[u8]) {
@@ -84,37 +91,44 @@ impl BackupSource for FakeSource {
         Ok(out)
     }
 
-    fn fetch(&self, path: &str, dest: &Path, sink: Arc<dyn ProgressSink>) -> Result<String> {
+    fn open(&self, path: &str) -> Result<Box<dyn Read + Send>> {
         self.fetches.fetch_add(1, Ordering::SeqCst);
         let fail_after = *self.fail_after.lock().unwrap();
-        let mut input = std::fs::File::open(self.root.join(path))?;
-        let total = input.metadata()?.len();
-        let part = PathBuf::from(format!("{}.part", dest.display()));
-        let mut out = std::fs::File::create(&part)?;
-        let mut h = Sha256::new();
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut done = 0u64;
-        loop {
-            if sink.is_cancelled() {
-                return Err(CamError::Other { msg: "cancelled".into() });
-            }
-            if let Some(limit) = fail_after {
-                if done >= limit {
-                    return Err(CamError::Network { msg: "connection reset (cable pulled)".into() });
-                }
-            }
-            let n = input.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            out.write_all(&buf[..n])?;
-            h.update(&buf[..n]);
-            done += n as u64;
-            sink.progress(format!("Downloading {path}"), done, total);
+        let file = std::fs::File::open(self.root.join(path))?;
+        Ok(Box::new(FakeStream { file, done: 0, fail_after, delay: *self.read_delay.lock().unwrap() }))
+    }
+
+    fn delete(&self, path: &str) -> Result<()> {
+        if self.refuse_delete.lock().unwrap().iter().any(|p| p == path) {
+            return Err(CamError::Camera { status: 500, msg: "busy".into() });
         }
-        drop(out);
-        std::fs::rename(&part, dest)?;
-        Ok(hex::encode(h.finalize()))
+        std::fs::remove_file(self.root.join(path))?;
+        Ok(())
+    }
+}
+
+/// Reads the fake camera file in small pieces; fails like a pulled cable after `fail_after` bytes.
+struct FakeStream {
+    file: std::fs::File,
+    done: u64,
+    fail_after: Option<u64>,
+    delay: Option<std::time::Duration>,
+}
+
+impl Read for FakeStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(limit) = self.fail_after {
+            if self.done >= limit {
+                return Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "connection reset (cable pulled)"));
+            }
+        }
+        if let Some(d) = self.delay {
+            std::thread::sleep(d);
+        }
+        let n = buf.len().min(256 * 1024);
+        let n = self.file.read(&mut buf[..n])?;
+        self.done += n as u64;
+        Ok(n)
     }
 }
 

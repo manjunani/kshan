@@ -66,12 +66,11 @@ Kshan checks for the camera every 5 seconds. If it does not appear, click the re
    deletes it. A green check means the destination works.
 5. Under **Back up**, click **Back up new clips**.
 
-Kshan first checks free space. Every folder or NAS destination, and the Mac's own staging folder,
-must have room for the clips plus 2 GB to spare. If there is not enough space, it tells you which
+Kshan first checks free space. Every folder or NAS destination must have room for the clips plus 2 GB to spare. If there is not enough space, it tells you which
 destination is short and copies nothing.
 
-Each clip is downloaded once to a staging folder on the Mac, copied to every enabled destination that
-does not have it yet, then read back. A copy only counts when its size and SHA-256 checksum match the
+Each clip is read from the camera once and sent straight to every enabled destination that does not
+have it yet, all at the same time (nothing is stored on the Mac on the way), then read back. A copy only counts when its size and SHA-256 checksum match the
 camera file. Clips that already have a verified copy are skipped, so you can run the backup as often
 as you like.
 

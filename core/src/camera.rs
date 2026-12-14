@@ -16,6 +16,8 @@ pub const CAMERA_PORT: u16 = 8080;
 const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 /// Download chunk size.
 const CHUNK: usize = 1 << 20;
+/// Overall limit for one telemetry fetch.
+const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct CameraInfo {
@@ -232,9 +234,16 @@ impl Camera {
         Ok(serde_json::from_slice(&self.get(path_and_query)?)?)
     }
 
-    fn stream_to(&self, path: &str, dest: &Path, part: &Path, sink: &dyn ProgressSink) -> Result<String> {
-        let mut resp = check(self.bulk.get(self.file_url(path.to_string())).send().map_err(map_err)?)?;
+    /// Opens the full file `path` as an HTTP byte stream; returns it with its Content-Length
+    /// (0 when the camera sends none). Shared by downloads and backups.
+    pub(crate) fn open_file(&self, path: &str) -> Result<(reqwest::blocking::Response, u64)> {
+        let resp = check(self.bulk.get(self.file_url(path.to_string())).send().map_err(map_err)?)?;
         let total = resp.content_length().unwrap_or(0);
+        Ok((resp, total))
+    }
+
+    fn stream_to(&self, path: &str, dest: &Path, part: &Path, sink: &dyn ProgressSink) -> Result<String> {
+        let (mut resp, total) = self.open_file(path)?;
         if let Some(dir) = dest.parent() {
             if !dir.as_os_str().is_empty() {
                 std::fs::create_dir_all(dir)?;
@@ -366,7 +375,10 @@ impl Camera {
 
     /// Full GPMF telemetry of a video, from /gopro/media/telemetry.
     pub fn telemetry(&self, path: String) -> Result<Vec<u8>> {
-        self.get_with(&self.bulk, &format!("/gopro/media/telemetry?path={}", query_path(&path)))
+        // Telemetry is a few MB at most: give it an overall limit, unlike clip downloads.
+        let url = format!("{}/gopro/media/telemetry?path={}", self.base_url, query_path(&path));
+        let resp = check(self.bulk.get(url).timeout(TELEMETRY_TIMEOUT).send().map_err(map_err)?)?;
+        Ok(resp.bytes().map_err(map_err)?.to_vec())
     }
 
     /// Camera temperature over a clip, from the TMPC samples in its telemetry.

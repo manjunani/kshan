@@ -3,7 +3,7 @@
 use crate::error::{CamError, Result};
 use std::path::Path;
 
-/// Headroom every folder/NAS destination and the staging folder must keep free.
+/// Headroom every folder/NAS destination must keep free.
 pub const HEADROOM_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Free bytes of the volume holding a folder. The app uses statvfs; tests inject numbers.
@@ -49,9 +49,10 @@ pub struct DestinationSpace {
 pub struct BackupPlan {
     /// Clips that still need a copy on at least one enabled destination.
     pub clip_count: u32,
-    /// Total size of those clips (each is staged on the Mac one at a time, so staging needs the
-    /// largest one plus 2 GB).
+    /// Total size of those clips.
     pub bytes_needed: u64,
+    /// Always 0: clips stream straight to the destinations, nothing is staged on the Mac. Kept so
+    /// existing callers still build.
     pub staging_free_bytes: u64,
     pub destinations: Vec<DestinationSpace>,
     pub ok: bool,

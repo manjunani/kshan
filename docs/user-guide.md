@@ -231,10 +231,10 @@ Plans the shots for a story, then checks which ones you already have.
 - **Report:** copied, already backed up and failed counts, any errors, and for each destination the
   number of clips still to copy (marked "cannot reach it right now" if the destination was offline).
 
-How a backup works: free-space check (every folder or NAS destination and the Mac's staging folder
-need the clips' size plus 2 GB), then for each clip: download once to the Mac, copy to every enabled
-destination that needs it, read it back and compare size and SHA-256. Only matching copies count.
-Clips keep the camera's folder and file names at the destination. On S3, clips over 100 MB are sent
+How a backup works: free-space check (every folder or NAS destination needs the clips' size
+plus 2 GB), then for each clip: read it from the camera once and send it to every enabled destination
+that needs it at the same time (nothing is stored on the Mac), read each copy back and compare size and SHA-256. Only matching copies count.
+Clips keep the camera's folder and file names at the destination. On S3, clips over 16 MB are sent
 in parts, and an interrupted upload resumes where it stopped.
 
 ## Publish

@@ -93,8 +93,8 @@ plug it back in.
 
 Read the message under **Back up** and the error lines in the report.
 
-- **"Not enough space on …: needs … plus 2 GB headroom"**: the destination, or the Mac's own disk
-  (clips are staged in `~/Library/Application Support/Kshan/staging` one at a time), is too full.
+- **"Not enough space on …: needs … plus 2 GB headroom"**: the destination is too full (clips go
+  straight from the camera to the destinations; the Mac's own disk is not used).
   Free space or choose another destination.
 - **"folder not found"**: the external drive is not connected, or the folder was moved or renamed.
   Connect the drive, or remove the destination and add it again.

@@ -1,19 +1,18 @@
-//! S3-compatible destinations (rust-s3, sync, path-style). Clips over 100 MB use multipart upload
-//! with 16 MiB parts; the upload id and completed parts are kept in the index so an interrupted
-//! upload resumes and skips completed parts.
+//! S3-compatible destinations (rust-s3, sync, path-style). Clips up to 16 MiB go up with one PUT
+//! from memory; larger ones use multipart upload with 16 MiB parts built from the streamed chunks.
+//! The upload id and completed parts (ETag and SHA-256) are kept in the index, so an interrupted
+//! upload resumes and skips parts already sent.
 
-use super::engine::{cancelled_err, Store};
+use super::engine::{cancelled_err, ObjectWriter, Store, Tick};
 use super::index::{Index, PendingUpload};
-use crate::common::ProgressSink;
 use crate::error::{CamError, Result};
 use s3::creds::Credentials;
 use s3::error::S3Error;
 use s3::serde_types::Part;
 use s3::{Bucket, Region};
 use sha2::{Digest, Sha256};
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::io::Write;
+use std::path::PathBuf;
 use std::time::Duration;
 
 const CONTENT_TYPE: &str = "application/octet-stream";
@@ -24,6 +23,7 @@ pub(crate) struct S3Store {
     dest_id: String,
     threshold: u64,
     part_size: u64,
+    index_path: PathBuf,
 }
 
 fn s3err(e: S3Error) -> CamError {
@@ -47,19 +47,20 @@ fn status_ok(code: u16, what: &str, body: &[u8]) -> Result<()> {
 struct HashWriter<'a> {
     h: Sha256,
     n: u64,
-    total: u64,
-    label: &'a str,
-    sink: &'a dyn ProgressSink,
+    tick: &'a dyn Tick,
+    stopped: bool,
 }
 
 impl Write for HashWriter<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.sink.is_cancelled() {
+        if self.tick.stop() {
+            self.stopped = true;
             return Err(std::io::Error::other("cancelled"));
         }
         self.h.update(buf);
         self.n += buf.len() as u64;
-        self.sink.progress(self.label.to_string(), self.n, self.total);
+        // The total is not known before the response arrives.
+        self.tick.tick(self.n, 0);
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -68,6 +69,7 @@ impl Write for HashWriter<'_> {
 }
 
 impl S3Store {
+    #[allow(clippy::too_many_arguments)]
     pub fn connect(
         endpoint: &str,
         bucket: &str,
@@ -77,6 +79,7 @@ impl S3Store {
         secret_key: &str,
         dest_id: &str,
         multipart: (u64, u64),
+        index_path: PathBuf,
     ) -> Result<Self> {
         let creds = Credentials::new(Some(access_key_id), Some(secret_key), None, None, None)
             .map_err(|e| CamError::Destination { msg: format!("S3 credentials: {e}") })?;
@@ -85,6 +88,7 @@ impl S3Store {
         let store = Self { bucket, prefix: prefix.trim_matches('/').to_string(), dest_id: dest_id.to_string(),
             threshold: multipart.0,
             part_size: multipart.1,
+            index_path,
         };
         store.probe()?;
         Ok(store)
@@ -109,23 +113,130 @@ impl S3Store {
         }
     }
 
-    fn put_multipart(
-        &self,
-        clip: &str,
-        key: &str,
-        src: &Path,
-        size: u64,
-        sha: &str,
-        idx: &Index,
-        label: &str,
-        sink: &dyn ProgressSink,
-    ) -> Result<()> {
-        // Resume only an upload of the very same file to the same key.
-        let pending = match idx.pending_upload(&self.dest_id, clip)? {
-            Some(p) if p.key == key && p.size == size && p.sha256 == sha => Some(p),
+}
+
+/// Single PUT: buffers the clip (at most the multipart threshold, 16 MiB by default).
+struct SingleWriter<'a> {
+    store: &'a S3Store,
+    key: String,
+    buf: Vec<u8>,
+}
+
+impl ObjectWriter for SingleWriter<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        if (self.buf.len() + data.len()) as u64 > self.store.threshold {
+            return Err(CamError::Io { msg: "clip is larger than the camera listed".into() });
+        }
+        self.buf.extend_from_slice(data);
+        Ok(())
+    }
+
+    fn finish(self: Box<Self>, _sha: &str) -> Result<()> {
+        let r = self.store.bucket.put_object(&self.key, &self.buf).map_err(s3err)?;
+        status_ok(r.status_code(), "upload", r.as_slice())
+    }
+}
+
+/// Multipart upload assembled from the streamed chunks; holds one part in memory. The upload id
+/// and each part's ETag and SHA-256 are kept in the index, so a resumed upload of the same key
+/// and size skips parts whose bytes hash the same.
+struct MultiWriter<'a> {
+    store: &'a S3Store,
+    idx: Index,
+    clip: String,
+    key: String,
+    upload_id: String,
+    size: u64,
+    done_parts: Vec<(u32, String, Option<String>)>,
+    parts: Vec<Part>,
+    part: Vec<u8>,
+}
+
+impl MultiWriter<'_> {
+    fn flush_part(&mut self) -> Result<()> {
+        let n = self.parts.len() as u32 + 1;
+        let sha = hex::encode(Sha256::digest(&self.part));
+        let reuse = self
+            .done_parts
+            .iter()
+            .find(|(p, _, h)| *p == n && h.as_deref() == Some(sha.as_str()))
+            .map(|(_, etag, _)| etag.clone());
+        let part = match reuse {
+            Some(etag) => Part { part_number: n, etag },
+            None => {
+                let s = self.store;
+                match s.bucket.put_multipart_chunk(&self.part, &self.key, n, &self.upload_id, CONTENT_TYPE) {
+                    Ok(p) => {
+                        self.idx.record_part(&self.upload_id, n, &p.etag, &sha)?;
+                        p
+                    }
+                    Err(e) => {
+                        // rust-s3 aborts the upload on an HTTP error, so it cannot be resumed.
+                        if matches!(e, S3Error::HttpFailWithBody(..)) {
+                            self.idx.clear_pending_upload(&s.dest_id, &self.clip)?;
+                        }
+                        return Err(s3err(e));
+                    }
+                }
+            }
+        };
+        self.parts.push(part);
+        self.part.clear();
+        Ok(())
+    }
+}
+
+impl ObjectWriter for MultiWriter<'_> {
+    fn write(&mut self, mut data: &[u8]) -> Result<()> {
+        let ps = self.store.part_size as usize;
+        while !data.is_empty() {
+            let take = (ps - self.part.len()).min(data.len());
+            self.part.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if self.part.len() == ps {
+                self.flush_part()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self: Box<Self>, _sha: &str) -> Result<()> {
+        if !self.part.is_empty() {
+            self.flush_part()?;
+        }
+        let want = self.size.div_ceil(self.store.part_size) as usize;
+        if self.parts.len() != want {
+            return Err(CamError::Io { msg: format!("sent {} parts, expected {want}", self.parts.len()) });
+        }
+        let s = self.store;
+        let parts = std::mem::take(&mut self.parts);
+        let r = s.bucket.complete_multipart_upload(&self.key, &self.upload_id, parts).map_err(s3err)?;
+        // A failed complete (e.g. NoSuchUpload after the server expired it) starts over next run.
+        self.idx.clear_pending_upload(&s.dest_id, &self.clip)?;
+        status_ok(r.status_code(), "complete multipart upload", r.as_slice())?;
+        // Some servers report errors inside a 200 response.
+        if String::from_utf8_lossy(r.as_slice()).contains("<Error>") {
+            return Err(CamError::Destination {
+                msg: format!("S3 complete multipart upload failed: {}", String::from_utf8_lossy(r.as_slice())),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl Store for S3Store {
+    fn begin(&self, rel: &str, size: u64) -> Result<Box<dyn ObjectWriter + '_>> {
+        let key = self.key(rel);
+        if size <= self.threshold {
+            return Ok(Box::new(SingleWriter { store: self, key, buf: Vec::with_capacity(size as usize) }));
+        }
+        let idx = Index::open(&self.index_path)?;
+        // Resume only an upload of the same key and size; parts are matched by their hash.
+        let pending = match idx.pending_upload(&self.dest_id, rel)? {
+            Some(p) if p.key == key && p.size == size => Some(p),
             Some(p) => {
                 let _ = self.bucket.abort_upload(&p.key, &p.upload_id);
-                idx.clear_pending_upload(&self.dest_id, clip)?;
+                idx.clear_pending_upload(&self.dest_id, rel)?;
                 None
             }
             None => None,
@@ -133,88 +244,31 @@ impl S3Store {
         let upload_id = match pending {
             Some(p) => p.upload_id,
             None => {
-                let r = self.bucket.initiate_multipart_upload(key, CONTENT_TYPE).map_err(s3err)?;
-                let p = PendingUpload { key: key.to_string(), upload_id: r.upload_id, size, sha256: sha.to_string() };
-                idx.save_pending_upload(&self.dest_id, clip, &p)?;
+                let r = self.bucket.initiate_multipart_upload(&key, CONTENT_TYPE).map_err(s3err)?;
+                let p = PendingUpload { key: key.clone(), upload_id: r.upload_id, size, sha256: String::new() };
+                idx.save_pending_upload(&self.dest_id, rel, &p)?;
                 p.upload_id
             }
         };
-
         let done_parts = idx.completed_parts(&upload_id)?;
-        let n_parts = size.div_ceil(self.part_size) as u32;
-        let mut parts: Vec<Part> = Vec::with_capacity(n_parts as usize);
-        let mut file = File::open(src)?;
-        let mut buf = vec![0u8; self.part_size as usize];
-        for n in 1..=n_parts {
-            let offset = (n as u64 - 1) * self.part_size;
-            let len = self.part_size.min(size - offset) as usize;
-            if let Some((_, etag)) = done_parts.iter().find(|(p, _)| *p == n) {
-                parts.push(Part { part_number: n, etag: etag.clone() });
-                sink.progress(label.to_string(), offset + len as u64, size);
-                continue;
-            }
-            if sink.is_cancelled() {
-                return Err(cancelled_err());
-            }
-            file.seek(SeekFrom::Start(offset))?;
-            file.read_exact(&mut buf[..len])?;
-            let part = match self.bucket.put_multipart_chunk(&buf[..len], key, n, &upload_id, CONTENT_TYPE) {
-                Ok(p) => p,
-                Err(e) => {
-                    // rust-s3 aborts the upload on an HTTP error, so it cannot be resumed.
-                    if matches!(e, S3Error::HttpFailWithBody(..)) {
-                        idx.clear_pending_upload(&self.dest_id, clip)?;
-                    }
-                    return Err(s3err(e));
-                }
-            };
-            idx.record_part(&upload_id, n, &part.etag)?;
-            parts.push(part);
-            sink.progress(label.to_string(), offset + len as u64, size);
-        }
-        if sink.is_cancelled() {
-            return Err(cancelled_err());
-        }
-        let r = self.bucket.complete_multipart_upload(key, &upload_id, parts).map_err(s3err)?;
-        if !(200..300).contains(&r.status_code()) {
-            // e.g. NoSuchUpload after the server expired it: start over next run.
-            idx.clear_pending_upload(&self.dest_id, clip)?;
-            return status_ok(r.status_code(), "complete multipart upload", r.as_slice());
-        }
-        // Some servers report errors inside a 200 response.
-        if String::from_utf8_lossy(r.as_slice()).contains("<Error>") {
-            idx.clear_pending_upload(&self.dest_id, clip)?;
-            return Err(CamError::Destination {
-                msg: format!("S3 complete multipart upload failed: {}", String::from_utf8_lossy(r.as_slice())),
-            });
-        }
-        idx.clear_pending_upload(&self.dest_id, clip)?;
-        Ok(())
-    }
-}
-
-impl Store for S3Store {
-    fn put(&self, rel: &str, src: &Path, size: u64, sha: &str, idx: &Index, label: &str, sink: &dyn ProgressSink)
-        -> Result<()> {
-        let key = self.key(rel);
-        if size > self.threshold {
-            return self.put_multipart(rel, &key, src, size, sha, idx, label, sink);
-        }
-        if sink.is_cancelled() {
-            return Err(cancelled_err());
-        }
-        let data = std::fs::read(src)?;
-        let r = self.bucket.put_object(&key, &data).map_err(s3err)?;
-        status_ok(r.status_code(), "upload", r.as_slice())?;
-        sink.progress(label.to_string(), size, size);
-        Ok(())
+        Ok(Box::new(MultiWriter {
+            store: self,
+            idx,
+            clip: rel.to_string(),
+            key,
+            upload_id,
+            size,
+            done_parts,
+            parts: Vec::new(),
+            part: Vec::with_capacity(self.part_size as usize),
+        }))
     }
 
-    fn read_back(&self, rel: &str, label: &str, sink: &dyn ProgressSink) -> Result<(u64, String)> {
-        let mut w = HashWriter { h: Sha256::new(), n: 0, total: 0, label, sink };
+    fn read_back(&self, rel: &str, tick: &dyn Tick) -> Result<(u64, String)> {
+        let mut w = HashWriter { h: Sha256::new(), n: 0, tick, stopped: false };
         let code = match self.bucket.get_object_to_writer(self.key(rel), &mut w) {
             Ok(c) => c,
-            Err(_) if sink.is_cancelled() => return Err(cancelled_err()),
+            Err(_) if w.stopped => return Err(cancelled_err()),
             Err(e) => return Err(s3err(e)),
         };
         status_ok(code, "read back", b"")?;

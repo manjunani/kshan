@@ -1,4 +1,5 @@
-//! SQLite index of verified copies and pending S3 multipart uploads (backup.db).
+//! SQLite index (backup.db, WAL): verified copies, pending S3 multipart uploads and the
+//! delete-from-camera requests agents make for the owner to approve.
 
 use crate::error::Result;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -6,6 +7,16 @@ use std::path::Path;
 
 pub(crate) struct Index {
     conn: Connection,
+}
+
+pub(crate) struct DeleteRow {
+    pub id: i64,
+    pub created_at: i64,
+    pub caller: String,
+    pub paths: Vec<String>,
+    pub total_bytes: u64,
+    pub status: String,
+    pub note: Option<String>,
 }
 
 pub(crate) struct PendingUpload {
@@ -20,7 +31,8 @@ impl Index {
         let conn = Connection::open(path)?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS copies (
+            "PRAGMA journal_mode=WAL;
+             CREATE TABLE IF NOT EXISTS copies (
                 clip_path TEXT NOT NULL, dest_id TEXT NOT NULL, size INTEGER NOT NULL,
                 sha256 TEXT NOT NULL, verified_at INTEGER NOT NULL,
                 PRIMARY KEY (clip_path, dest_id));
@@ -30,8 +42,19 @@ impl Index {
                 PRIMARY KEY (dest_id, clip_path));
              CREATE TABLE IF NOT EXISTS upload_parts (
                 upload_id TEXT NOT NULL, part_number INTEGER NOT NULL, etag TEXT NOT NULL,
-                PRIMARY KEY (upload_id, part_number));",
+                PRIMARY KEY (upload_id, part_number));
+             CREATE TABLE IF NOT EXISTS delete_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL,
+                caller TEXT NOT NULL, paths TEXT NOT NULL, total_bytes INTEGER NOT NULL,
+                status TEXT NOT NULL, decided_at INTEGER, note TEXT);",
         )?;
+        // Added in backup v2: the SHA-256 of each part, so a resumed upload can skip it.
+        let has_sha: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('upload_parts') WHERE name = 'sha256'")?
+            .exists([])?;
+        if !has_sha {
+            conn.execute_batch("ALTER TABLE upload_parts ADD COLUMN sha256 TEXT")?;
+        }
         Ok(Self { conn })
     }
 
@@ -128,19 +151,75 @@ impl Index {
         Ok(())
     }
 
-    pub fn completed_parts(&self, upload_id: &str) -> Result<Vec<(u32, String)>> {
-        let mut st = self
-            .conn
-            .prepare("SELECT part_number, etag FROM upload_parts WHERE upload_id = ?1 ORDER BY part_number")?;
-        let rows = st.query_map(params![upload_id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?;
+    /// (part number, ETag, SHA-256 of the part's bytes when known).
+    pub fn completed_parts(&self, upload_id: &str) -> Result<Vec<(u32, String, Option<String>)>> {
+        let mut st = self.conn.prepare(
+            "SELECT part_number, etag, sha256 FROM upload_parts WHERE upload_id = ?1 ORDER BY part_number",
+        )?;
+        let rows = st.query_map(params![upload_id], |r| {
+            Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+        })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    pub fn record_part(&self, upload_id: &str, part: u32, etag: &str) -> Result<()> {
+    pub fn record_part(&self, upload_id: &str, part: u32, etag: &str, sha256: &str) -> Result<()> {
         self.conn.execute(
-            "INSERT OR REPLACE INTO upload_parts (upload_id, part_number, etag) VALUES (?1, ?2, ?3)",
-            params![upload_id, part, etag],
+            "INSERT OR REPLACE INTO upload_parts (upload_id, part_number, etag, sha256) VALUES (?1, ?2, ?3, ?4)",
+            params![upload_id, part, etag, sha256],
         )?;
+        Ok(())
+    }
+
+    /// Newest verified_at on `dest` (unix seconds).
+    pub fn last_verified(&self, dest: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row("SELECT MAX(verified_at) FROM copies WHERE dest_id = ?1", params![dest], |r| r.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    pub fn insert_delete_request(&self, caller: &str, paths: &[String], total_bytes: u64) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO delete_requests (created_at, caller, paths, total_bytes, status)
+             VALUES (?1, ?2, ?3, ?4, 'pending')",
+            params![chrono::Utc::now().timestamp(), caller, serde_json::to_string(paths)?, total_bytes as i64],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Requests with `status` ("pending", ...), or every one when None; oldest first.
+    pub fn delete_requests(&self, status: Option<&str>) -> Result<Vec<DeleteRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, created_at, caller, paths, total_bytes, status, note FROM delete_requests
+             WHERE ?1 IS NULL OR status = ?1 ORDER BY id",
+        )?;
+        let rows = st.query_map(params![status], |r| {
+            let paths: String = r.get(3)?;
+            Ok(DeleteRow {
+                id: r.get(0)?,
+                created_at: r.get(1)?,
+                caller: r.get(2)?,
+                paths: serde_json::from_str(&paths).unwrap_or_default(),
+                total_bytes: r.get::<_, i64>(4)?.max(0) as u64,
+                status: r.get(5)?,
+                note: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Moves a pending request to `status`; false when it was not pending.
+    pub fn decide_delete_request(&self, id: i64, status: &str) -> Result<bool> {
+        let n = self.conn.execute(
+            "UPDATE delete_requests SET status = ?1, decided_at = ?2 WHERE id = ?3 AND status = 'pending'",
+            params![status, chrono::Utc::now().timestamp(), id],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn set_delete_note(&self, id: i64, note: &str) -> Result<()> {
+        self.conn.execute("UPDATE delete_requests SET note = ?1 WHERE id = ?2", params![note, id])?;
         Ok(())
     }
 }

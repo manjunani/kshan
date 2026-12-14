@@ -3,11 +3,14 @@
 //! Stdio, JSON-RPC 2.0, one message per line, protocol 2025-06-18. Tools that capture data, write
 //! files or post (snapshot, record_clip, render_edit, publish_video) wait for Approve/Deny in the
 //! Kshan app; every tools/call writes an audit row. The caller is the `clientInfo.name` sent with
-//! initialize. The video-job tools and the `one_prompt_video` prompt let several agents work on
+//! initialize. Backup tools start one background backup at a time; delete_from_camera only
+//! records a request the owner approves in the app (see `backup_tools`). The video-job tools and the `one_prompt_video` prompt let several agents work on
 //! one video (see `camhub_core::crew`).
 //!
 //! Env: CAMHUB_DATA_DIR (shared with the app), CAMHUB_CAMERA_URL (fixed camera address),
 //! CAMHUB_APPROVAL_TIMEOUT_S (default 60).
+
+mod backup_tools;
 
 use base64::Engine;
 use camhub_core::agentlink::{self, store, ApprovalOutcome, OFF_MSG};
@@ -74,8 +77,26 @@ fn tools() -> Value {
           "inputSchema": { "type": "object", "properties": {
               "job_id": { "type": "string" }, "privacy": { "type": "string", "enum": crew::PRIVACY_VALUES } },
             "required": ["job_id"], "additionalProperties": false } },
+        { "name": "list_destinations", "description": "Backup destinations: id, name, kind (folder, smb, s3), enabled, reachable (null when not checked), free_bytes and last_backup_unix. No secrets.", "inputSchema": none },
+        { "name": "backup_status", "description": "Per clip on the camera: path, name, size_bytes, verified_destination_ids (a checked copy of this size) and missing_destination_ids (enabled destinations without one).",
+          "inputSchema": paths_schema("Only these clip paths; leave out for every clip.") },
+        { "name": "start_backup", "description": "Starts backing up clips in the background and returns a job_id; one backup at a time. Each clip is read from the camera once and copied to every chosen destination, then read back and checked. Refused when a destination is short of space.",
+          "inputSchema": { "type": "object", "properties": {
+              "paths": { "type": "array", "items": { "type": "string" }, "description": "Clip paths; leave out for every clip." },
+              "destination_ids": { "type": "array", "items": { "type": "string" }, "description": "Destination ids; leave out for every enabled destination." } },
+            "additionalProperties": false } },
+        { "name": "backup_progress", "description": "State of a backup job: running, cancelling, finished, cancelled or failed; clips by phase, current clip, per-destination bytes and speed, and the final report.",
+          "inputSchema": job_id_schema() },
+        { "name": "cancel_backup", "description": "Stops a backup job. Copies already checked stay; no partial file is left under a clip's name.",
+          "inputSchema": job_id_schema() },
+        { "name": "delete_from_camera", "description": "Asks the owner to delete clips from the camera. Does not delete anything itself: it sends a request that the owner approves or denies in Kshan. Only clips with a verified backup copy are accepted; returns the request id, the accepted and the rejected paths.",
+          "inputSchema": { "type": "object", "properties": { "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }, "required": ["paths"], "additionalProperties": false } },
     ]);
     tools
+}
+
+fn paths_schema(desc: &str) -> Value {
+    json!({ "type": "object", "properties": { "paths": { "type": "array", "items": { "type": "string" }, "description": desc } }, "additionalProperties": false })
 }
 
 fn job_id_schema() -> Value {
@@ -394,6 +415,7 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
             }
         }
     }
+    let mut decision = "auto";
     let run: Box<dyn FnOnce() -> Result<Done, String>> = match name {
         "camera_status" => Box::new(camera_status),
         "list_clips" => Box::new(list_clips),
@@ -434,9 +456,17 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
         "get_video_job" => Box::new(|| get_video_job(args)),
         "claim_task" => Box::new(|| claim_task(args)),
         "submit_task" => Box::new(|| submit_task(args)),
+        "list_destinations" => Box::new(|| backup_tools::list_destinations().map(text)),
+        "backup_status" => Box::new(|| backup_tools::backup_status(args).map(text)),
+        "start_backup" => Box::new(|| backup_tools::start_backup(args).map(text)),
+        "backup_progress" => Box::new(|| backup_tools::backup_progress(args).map(text)),
+        "cancel_backup" => Box::new(|| backup_tools::cancel_backup(args).map(text)),
+        "delete_from_camera" => {
+            decision = "requested";
+            Box::new(move || backup_tools::delete_from_camera(caller, args).map(text))
+        }
         _ => unreachable!("checked by the caller"),
     };
-    let mut decision = "auto";
     if needs_approval {
         let summary = match name {
             "snapshot" => format!("{caller} wants a camera snapshot"),
@@ -508,7 +538,7 @@ fn main() {
                     "protocolVersion": PROTOCOL,
                     "capabilities": { "tools": { "listChanged": false }, "prompts": { "listChanged": false } },
                     "serverInfo": { "name": "kshan-mcp", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Kshan camera, editing and publishing tools. find_highlights, propose_edit and the video-job tools run at once; snapshot, record_clip, render_edit and publish_video wait for the user's approval in the Kshan app. For one request worked on by several agents, use the one_prompt_video prompt.",
+                    "instructions": "Kshan camera, editing and publishing tools. find_highlights, propose_edit and the video-job tools run at once; snapshot, record_clip, render_edit and publish_video wait for the user's approval in the Kshan app. start_backup runs in the background (poll backup_progress); delete_from_camera only sends a request the user approves in Kshan. For one request worked on by several agents, use the one_prompt_video prompt.",
                 }));
             }
             "ping" => reply(&out, id, json!({})),
@@ -549,4 +579,6 @@ fn main() {
     for w in workers {
         let _ = w.join();
     }
+    // The client went away: stop a running backup cleanly (no partial file under a final name).
+    backup_tools::shutdown();
 }

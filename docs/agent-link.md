@@ -6,6 +6,8 @@ local MCP server (stdio), so any agent that speaks MCP can use it.
 - **Off by default.** Open the **Agents** screen in the sidebar and turn on **Let my agents use Kshan**. With the switch off every Agent Link action fails with "Agent Link is off".
 - **Approval.** `snapshot`, `record_clip`, `render_edit` and `publish_video` wait for Approve or Deny
   in the app. No answer within 60 seconds counts as a denial. Nothing is ever posted without a tap.
+  `delete_from_camera` does not wait: it leaves a delete request that stays until you approve or
+  deny it in the app; only then are clips deleted.
 - **Audit.** Every request is logged with time, caller, tool, decision and result size, and shown in
   the app (Agents screen → **Request history (audit log)…**).
 - **Storage.** Settings, pending approvals and the audit log are in
@@ -55,6 +57,12 @@ and Cursor (`~/.cursor/mcp.json`):
 | `claim_task {job_id, role, agent}` | no | the job after the claim, or a claim conflict |
 | `submit_task {job_id, role, agent, result, expected_version}` | no | the job after the submit, or a version conflict |
 | `publish_video {job_id, privacy?}` | yes | uploads the job's rendered edit to YouTube, returns the video URL |
+| `list_destinations` | no | backup destinations: id, name, kind, enabled, reachable, free space, last backup (no secrets) |
+| `backup_status {paths?}` | no | per clip: path, name, size, verified and missing destination ids |
+| `start_backup {paths?, destination_ids?}` | no | starts one background backup, returns a `job_id` |
+| `backup_progress {job_id}` | no | state, clips by phase, current clip, bytes and speed per destination, final report |
+| `cancel_backup {job_id}` | no | stops the job; no partial file is left under a clip's name |
+| `delete_from_camera {paths}` | request | never deletes: sends a delete request that you approve or deny in Kshan; only clips with a verified backup copy are accepted, and each is checked again when you approve |
 
 The server also offers one MCP prompt, `one_prompt_video` (see below).
 
@@ -174,5 +182,5 @@ plus rename, under a file lock).
 ## Tests
 
 `cargo test -p camhub_core --test mcp --test agentlink --test mcp_studio --test studio --test crew
---test crew_publish --test mcp_crew` runs offline against a fake camera and a mock YouTube server on
+--test crew_publish --test mcp_crew --test mcp_backup` runs offline against a fake camera and a mock YouTube server on
 127.0.0.1. Nothing is uploaded for real. The rendering parts need `ffmpeg` (Homebrew's works) and are skipped without it.

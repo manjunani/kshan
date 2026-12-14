@@ -52,7 +52,6 @@ order. In the app, the small **?** next to a term shows the same short explanati
 [Server address](#server-address-endpoint) ·
 [Sign-in return address](#sign-in-return-address-callback-url) ·
 [SMB](#smb) ·
-[Staging folder](#staging-folder) ·
 [stdio](#stdio) ·
 [Stream key](#stream-key) ·
 [Stream URL](#stream-url-server-address) ·
@@ -319,11 +318,6 @@ result. Sites call it a callback URL, callback URI or redirect URI. Kshan's is
 
 The file-sharing language Macs and Windows PCs use on a network. A network drive address starts with
 `smb://`, for example `smb://nas.local/share/GoPro`.
-
-### Staging folder
-
-A temporary folder on your Mac. During a backup, Kshan copies each clip there once, then sends it to
-every destination. It empties itself as it goes.
 
 ### stdio
 

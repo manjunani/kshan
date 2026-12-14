@@ -2,24 +2,46 @@
 //!
 //! # Exported API (UniFFI free functions, all blocking: call them off the main thread)
 //!
+//! Destinations:
 //! - `list_destinations() -> [Destination]`
+//! - `list_destinations_with_space() -> [DestinationStatus]` reachability, free space and last
+//!   backup time; never mounts an SMB share (unmounted shares and S3 report `reachable: None`)
 //! - `add_folder_destination(name, path) -> Destination`
 //! - `add_smb_destination(name, url, username, password) -> Destination` (url: smb://host/share/sub)
 //! - `add_s3_destination(name, endpoint, bucket, region, prefix, access_key_id, secret_key) -> Destination`
 //! - `set_destination_enabled(id, enabled)`, `remove_destination(id)`
 //! - `test_destination(id) -> TestResult` (writes, reads back and deletes "camhub-test-<random>.txt")
-//! - `run_backup(camera, sink) -> BackupReport`
+//!
+//! Runs (`paths` None = every clip on the camera; `destination_ids` None = every enabled
+//! destination, a listed destination runs even when disabled):
+//! - `backup_plan_to(camera, paths, destination_ids) -> BackupPlan` free-space check
+//! - `run_backup_to(camera, paths, destination_ids, observer) -> BackupReport`; refuses with
+//!   `CamError::Destination` when the plan is not ok or another backup is running
+//! - `BackupObserver` (Swift implements it): `event(BackupEvent)`, `is_cancelled()`, `is_paused()`.
+//!   Byte progress is throttled to about 5 events a second per clip and destination.
+//! - Older wrappers kept for the app: `run_backup(camera, sink)`, `run_backup_selected(camera,
+//!   paths, sink)`, `backup_plan(camera, paths)` (all enabled destinations, `ProgressSink` labels
+//!   "Reading <clip>", "Copying <clip> to <dest>", "Verifying <clip> on <dest>", "Backing up clips").
+//!
+//! Copies and deleting from the camera:
 //! - `clip_copies(paths) -> [ClipCopies]`, `has_verified_copy(path) -> bool`
-//! - `backup_plan(camera, paths) -> BackupPlan` free-space check; `run_backup` and
-//!   `run_backup_selected` refuse with `CamError::Destination` when it is not ok
-//! - `run_backup_selected(camera, paths, sink) -> BackupReport`
+//! - `clip_backup_status(camera, paths) -> [ClipBackupStatus]` verified and missing destinations
+//! - `deletable_clips(clips, destination_ids) -> [path]` clips safe to delete from the camera
+//! - `delete_clips(camera, paths, require_verified) -> DeleteReport`
+//! - `pending_delete_requests()`, `approve_delete_request(camera, id)`, `deny_delete_request(id)`:
+//!   delete requests made by agents (MCP `delete_from_camera`) wait for the owner here
 //! - `local_backups() -> [LocalBackup]` verified copies readable on this Mac
 //!
 //! Storage: `data_dir()/destinations.json` holds names, kinds, paths and Keychain account ids only
 //!; secrets live in the Keychain under service "io.github.manjunani.kshan", account "dest:<id>".
-//! `data_dir()/backup.db` (SQLite) holds verified copies and pending S3 multipart uploads.
-//! Clips are staged once under `data_dir()/staging` and copied to every destination that lacks a
-//! verified copy; a copy counts only after its size and SHA-256 read back equal the camera file's.
+//! `data_dir()/backup.db` (SQLite, WAL) holds verified copies, pending S3 multipart uploads and
+//! delete requests.
+//!
+//! How a run works (see `engine.rs`): each clip is read once from the camera and streamed to every
+//! chosen destination that lacks a verified copy, at the same time, through bounded channels of
+//! 4 MiB chunks; nothing is staged on the Mac. A copy counts only after its size and SHA-256 read
+//! back equal the stream's. Reader and writer threads run at utility QoS. One run at a time per
+//! data folder (the app has one).
 //!
 //! Rust callers (and tests) can use [`BackupManager`] directly with their own data folder and
 //! [`SecretStore`], and any [`BackupSource`] in place of the camera.
@@ -33,16 +55,21 @@ pub mod smb;
 mod space;
 
 pub use destination::{KeychainStore, MemoryStore, SecretStore};
+pub use engine::{ChunkHook, ChunkStats, CHANNEL_CAP, CHUNK, PROGRESS_INTERVAL};
 pub use space::{human_bytes, BackupPlan, DestinationSpace, FreeSpaceProbe, StatvfsProbe, HEADROOM_BYTES};
 
 use crate::camera::{Camera, MediaItem};
 use crate::common::{data_dir, ProgressSink};
 use crate::error::{CamError, Result};
+use std::collections::HashSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
-/// Clips larger than this are uploaded to S3 with multipart upload.
-pub const MULTIPART_THRESHOLD: u64 = 100 * 1024 * 1024;
+/// Clips larger than this are uploaded to S3 with multipart upload; smaller ones are buffered in
+/// memory for one PUT, so this is also the most one S3 destination holds besides one part.
+pub const MULTIPART_THRESHOLD: u64 = 16 * 1024 * 1024;
 /// Multipart part size.
 pub const PART_SIZE: u64 = 16 * 1024 * 1024;
 
@@ -115,18 +142,184 @@ pub struct LocalBackup {
 }
 
 /// Where clips come from. `Camera` implements it; tests use a fake.
-pub trait BackupSource {
+pub trait BackupSource: Send + Sync {
     fn list(&self) -> Result<Vec<MediaItem>>;
-    /// Downloads `path` to `dest` (via "<dest>.part" then rename) and returns its SHA-256 hex.
-    fn fetch(&self, path: &str, dest: &Path, sink: Arc<dyn ProgressSink>) -> Result<String>;
+    /// Opens the clip at `path` as a byte stream (read once per backup, from one thread).
+    fn open(&self, path: &str) -> Result<Box<dyn Read + Send>>;
+    /// Deletes the clip from the source.
+    fn delete(&self, path: &str) -> Result<()>;
 }
 
 impl BackupSource for Camera {
     fn list(&self) -> Result<Vec<MediaItem>> {
         self.media_list()
     }
-    fn fetch(&self, path: &str, dest: &Path, sink: Arc<dyn ProgressSink>) -> Result<String> {
-        self.download_to(path.to_string(), dest.to_string_lossy().into_owned(), sink)
+    fn open(&self, path: &str) -> Result<Box<dyn Read + Send>> {
+        Ok(Box::new(self.open_file(path)?.0))
+    }
+    fn delete(&self, path: &str) -> Result<()> {
+        Camera::delete(self, path.to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum BackupPhase {
+    /// Listed at the start of a run (clip level).
+    Queued,
+    /// Bytes read from the camera (clip level).
+    Reading,
+    /// Bytes written to a destination.
+    Copying,
+    /// Bytes read back from a destination.
+    Verifying,
+    /// Verified (per destination), or every copy of the clip verified (clip level).
+    Done,
+    /// Already backed up on every chosen reachable destination (clip level).
+    Skipped,
+    /// See `message`.
+    Failed,
+}
+
+/// One progress event of a run.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BackupEvent {
+    pub clip_path: String,
+    pub clip_name: String,
+    /// None for clip-level events.
+    pub destination_id: Option<String>,
+    pub destination_name: Option<String>,
+    pub phase: BackupPhase,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    /// Average speed of this stream so far.
+    pub bytes_per_sec: u64,
+    pub message: Option<String>,
+    /// 0-based position of the clip in this run.
+    pub clip_index: u32,
+    pub clip_count: u32,
+}
+
+/// Receives events of a run and controls it. Swift implements this; Rust calls it from several
+/// threads at once. While `is_paused` is true the run sleeps in 200 ms steps.
+#[uniffi::export(with_foreign)]
+pub trait BackupObserver: Send + Sync {
+    fn event(&self, e: BackupEvent);
+    fn is_cancelled(&self) -> bool;
+    fn is_paused(&self) -> bool;
+}
+
+/// Adapts a [`ProgressSink`] (the older API) to [`BackupObserver`]; never pauses.
+pub struct SinkObserver(pub Arc<dyn ProgressSink>);
+
+impl BackupObserver for SinkObserver {
+    fn event(&self, e: BackupEvent) {
+        let dest = e.destination_name.clone().unwrap_or_default();
+        match e.phase {
+            BackupPhase::Reading => self.0.progress(format!("Reading {}", e.clip_name), e.bytes_done, e.bytes_total),
+            BackupPhase::Copying => {
+                self.0.progress(format!("Copying {} to {dest}", e.clip_name), e.bytes_done, e.bytes_total)
+            }
+            BackupPhase::Verifying => {
+                self.0.progress(format!("Verifying {} on {dest}", e.clip_name), e.bytes_done, e.bytes_total)
+            }
+            BackupPhase::Done | BackupPhase::Skipped | BackupPhase::Failed if e.destination_id.is_none() => {
+                self.0.progress("Backing up clips".into(), e.clip_index as u64 + 1, e.clip_count as u64)
+            }
+            _ => {}
+        }
+    }
+    fn is_cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+    fn is_paused(&self) -> bool {
+        false
+    }
+}
+
+/// Observer that ignores events and never stops.
+pub struct NoObserver;
+impl BackupObserver for NoObserver {
+    fn event(&self, _e: BackupEvent) {}
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+    fn is_paused(&self) -> bool {
+        false
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DeleteReport {
+    /// Deleted from the camera.
+    pub deleted: Vec<String>,
+    /// Left on the camera because no verified copy matches (when required) or not on the camera.
+    pub skipped: Vec<String>,
+    /// "<path>: <error>" for deletes the camera refused.
+    pub errors: Vec<String>,
+}
+
+/// An agent's request to delete clips from the camera; the owner approves or denies it in the app.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DeleteRequest {
+    pub id: i64,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// The MCP client's self-reported name.
+    pub caller: String,
+    /// Clips with a verified copy when the request was made (checked again on approval).
+    pub paths: Vec<String>,
+    pub total_bytes: u64,
+    /// "pending", "approved" or "denied".
+    pub status: String,
+    /// Result summary after approval.
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DestinationStatus {
+    pub destination: Destination,
+    /// Some(true/false) for folders and mounted SMB shares; None when not checked (S3, or an SMB
+    /// share that is not mounted: checking would mean mounting it).
+    pub reachable: Option<bool>,
+    /// Free bytes for reachable folders and mounted shares.
+    pub free_bytes: Option<u64>,
+    /// Newest verified copy on it (unix seconds).
+    pub last_backup_unix: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ClipBackupStatus {
+    pub path: String,
+    pub name: String,
+    pub size_bytes: u64,
+    /// Destinations (still configured) holding a verified copy of this size.
+    pub verified_destination_ids: Vec<String>,
+    /// Enabled destinations without one.
+    pub missing_destination_ids: Vec<String>,
+}
+
+/// Data folders with a run in progress.
+fn running() -> &'static Mutex<HashSet<PathBuf>> {
+    static R: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+/// Held while a run is in progress; released on drop.
+struct RunGuard(PathBuf);
+
+impl RunGuard {
+    fn take(dir: &Path) -> Result<Self> {
+        let mut set = running().lock().unwrap_or_else(|e| e.into_inner());
+        if !set.insert(dir.to_path_buf()) {
+            return Err(CamError::Destination { msg: "a backup is already running".into() });
+        }
+        Ok(Self(dir.to_path_buf()))
+    }
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        running().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
     }
 }
 
@@ -139,8 +332,11 @@ pub struct BackupManager {
     dir: PathBuf,
     secrets: Arc<dyn SecretStore>,
     write_hook: Option<WriteHook>,
+    chunk_hook: Option<ChunkHook>,
     multipart: (u64, u64),
     probe: Arc<dyn FreeSpaceProbe>,
+    interval: Duration,
+    stats: Arc<ChunkStats>,
 }
 
 impl BackupManager {
@@ -149,8 +345,11 @@ impl BackupManager {
             dir: dir.into(),
             secrets,
             write_hook: None,
+            chunk_hook: None,
             multipart: (MULTIPART_THRESHOLD, PART_SIZE),
             probe: Arc::new(StatvfsProbe),
+            interval: PROGRESS_INTERVAL,
+            stats: Arc::new(ChunkStats::default()),
         }
     }
 
@@ -164,7 +363,30 @@ impl BackupManager {
         self.write_hook = hook;
     }
 
-    /// Overrides the S3 multipart threshold and part size (defaults 100 MiB and 16 MiB), for tests.
+    /// Called by each writer after every chunk; an `Err` fails that destination. For tests.
+    #[doc(hidden)]
+    pub fn set_chunk_hook(&mut self, hook: Option<ChunkHook>) {
+        self.chunk_hook = hook;
+    }
+
+    /// Minimum time between byte-progress events of one stream (default 200 ms). For tests.
+    #[doc(hidden)]
+    pub fn set_progress_interval(&mut self, interval: Duration) {
+        self.interval = interval;
+    }
+
+    /// Chunk buffers alive at once, across runs of this manager. For tests.
+    #[doc(hidden)]
+    pub fn chunk_stats(&self) -> Arc<ChunkStats> {
+        self.stats.clone()
+    }
+
+    /// True while a run of this data folder is in progress.
+    pub fn is_running(&self) -> bool {
+        running().lock().unwrap_or_else(|e| e.into_inner()).contains(&self.dir)
+    }
+
+    /// Overrides the S3 multipart threshold and part size (defaults 16 MiB and 16 MiB), for tests.
     #[doc(hidden)]
     pub fn set_multipart(&mut self, threshold: u64, part_size: u64) {
         self.multipart = (threshold, part_size.max(5 * 1024 * 1024));
@@ -183,9 +405,13 @@ impl BackupManager {
         self.dir.join("destinations.json")
     }
 
+    fn index_path(&self) -> PathBuf {
+        self.dir.join("backup.db")
+    }
+
     fn index(&self) -> Result<index::Index> {
         std::fs::create_dir_all(&self.dir)?;
-        index::Index::open(&self.dir.join("backup.db"))
+        index::Index::open(&self.index_path())
     }
 
     pub fn list_destinations(&self) -> Result<Vec<Destination>> {
@@ -290,7 +516,8 @@ impl BackupManager {
     pub fn test_destination(&self, id: String) -> TestResult {
         let run = || -> Result<String> {
             let dest = self.find(&id)?;
-            let store = engine::connect(&dest, self.secrets.as_ref(), None, self.multipart)?;
+            std::fs::create_dir_all(&self.dir)?;
+            let store = engine::connect(&dest, self.secrets.as_ref(), None, self.multipart, &self.index_path())?;
             engine::test_store(store.as_ref())
         };
         match run() {
@@ -299,15 +526,49 @@ impl BackupManager {
         }
     }
 
-    /// Bytes to copy against free space of the staging folder and each enabled destination.
-    /// `paths`: only these clips (None: every clip on the camera). Never mounts an SMB share: an
-    /// unmounted share is treated as offline here.
-    pub fn backup_plan(&self, source: &dyn BackupSource, paths: Option<Vec<String>>) -> Result<BackupPlan> {
-        self.plan(source, paths.as_deref(), false)
+    /// The destinations a run uses: `ids` in that order (even disabled ones; an unknown id is an
+    /// error), or every enabled destination when None.
+    fn chosen(&self, ids: Option<&[String]>) -> Result<Vec<Destination>> {
+        let all = self.list_destinations()?;
+        match ids {
+            None => Ok(all.into_iter().filter(|d| d.enabled).collect()),
+            Some(ids) => {
+                let mut out: Vec<Destination> = Vec::new();
+                for id in ids {
+                    let d = all
+                        .iter()
+                        .find(|d| &d.id == id)
+                        .ok_or_else(|| CamError::Destination { msg: format!("no destination {id}") })?;
+                    if !out.iter().any(|o| o.id == d.id) {
+                        out.push(d.clone());
+                    }
+                }
+                Ok(out)
+            }
+        }
     }
 
-    fn plan(&self, source: &dyn BackupSource, only: Option<&[String]>, mount: bool) -> Result<BackupPlan> {
-        let dests: Vec<Destination> = self.list_destinations()?.into_iter().filter(|d| d.enabled).collect();
+    /// Bytes to copy against free space of each enabled destination. `paths`: only these clips
+    /// (None: every clip on the camera). Never mounts an SMB share: an unmounted share is treated
+    /// as offline here.
+    pub fn backup_plan(&self, source: &dyn BackupSource, paths: Option<Vec<String>>) -> Result<BackupPlan> {
+        self.backup_plan_to(source, paths, None)
+    }
+
+    /// Like `backup_plan` for the chosen destinations (None: every enabled one). Clips stream
+    /// straight to the destinations, so no space on this Mac is needed.
+    pub fn backup_plan_to(
+        &self,
+        source: &dyn BackupSource,
+        paths: Option<Vec<String>>,
+        destination_ids: Option<Vec<String>>,
+    ) -> Result<BackupPlan> {
+        self.plan(source, paths.as_deref(), destination_ids.as_deref(), false)
+    }
+
+    fn plan(&self, source: &dyn BackupSource, only: Option<&[String]>, ids: Option<&[String]>, mount: bool)
+        -> Result<BackupPlan> {
+        let dests = self.chosen(ids)?;
         let idx = self.index()?;
         let clips: Vec<MediaItem> = source
             .list()?
@@ -365,14 +626,7 @@ impl BackupManager {
         }
 
         let to_copy: Vec<&MediaItem> = clips.iter().zip(&needs_copy).filter(|(_, n)| **n).map(|(c, _)| c).collect();
-        let largest = to_copy.iter().map(|c| c.size_bytes).max().unwrap_or(0);
         let bytes_needed: u64 = to_copy.iter().map(|c| c.size_bytes).sum();
-        let staging = self.dir.join("staging");
-        std::fs::create_dir_all(&staging)?;
-        let staging_free = self.probe.free_bytes(&staging)?;
-        if !space::fits(staging_free, largest) {
-            shortfalls.insert(0, space::shortfall("this Mac (staging folder)", staging_free, largest));
-        }
 
         let ok = shortfalls.is_empty();
         let message = if !ok {
@@ -385,33 +639,244 @@ impl BackupManager {
         Ok(BackupPlan {
             clip_count: to_copy.len() as u32,
             bytes_needed,
-            staging_free_bytes: staging_free,
+            staging_free_bytes: 0,
             destinations: spaces,
             ok,
             message,
         })
     }
 
-    fn run_checked(&self, source: &dyn BackupSource, only: Option<&[String]>, sink: Arc<dyn ProgressSink>)
-        -> Result<BackupReport> {
-        let plan = self.plan(source, only, true)?;
+    /// Backs up `paths` (None: every clip) to the chosen destinations (None: every enabled one).
+    /// Refuses with `CamError::Destination` when space is short or a backup is already running.
+    pub fn run_backup_to(
+        &self,
+        source: &dyn BackupSource,
+        paths: Option<Vec<String>>,
+        destination_ids: Option<Vec<String>>,
+        observer: &dyn BackupObserver,
+    ) -> Result<BackupReport> {
+        let _guard = RunGuard::take(&self.dir)?;
+        // Version 1 staged clips here; leftovers are never used.
+        let staging = self.dir.join("staging");
+        if staging.exists() {
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+        let plan = self.plan(source, paths.as_deref(), destination_ids.as_deref(), true)?;
         if !plan.ok {
             return Err(CamError::Destination { msg: plan.message });
         }
-        let dests: Vec<Destination> = self.list_destinations()?.into_iter().filter(|d| d.enabled).collect();
+        let dests = self.chosen(destination_ids.as_deref())?;
         let idx = self.index()?;
-        engine::run(&self.dir, &dests, self.secrets.as_ref(), self.write_hook.clone(), self.multipart, &idx, source, only, sink)
+        let opts = engine::RunOpts {
+            dests: &dests,
+            secrets: self.secrets.as_ref(),
+            hook: self.write_hook.clone(),
+            chunk_hook: self.chunk_hook.clone(),
+            multipart: self.multipart,
+            index_path: self.index_path(),
+            interval: self.interval,
+            stats: self.stats.clone(),
+        };
+        engine::run(&opts, &idx, source, paths.as_deref(), observer)
     }
 
-    /// Backs up every clip; refuses with `CamError::Destination` when space is short.
+    /// Backs up every clip to every enabled destination; refuses when space is short.
     pub fn run_backup(&self, source: &dyn BackupSource, sink: Arc<dyn ProgressSink>) -> Result<BackupReport> {
-        self.run_checked(source, None, sink)
+        self.run_backup_to(source, None, None, &SinkObserver(sink))
     }
 
-    /// Backs up only `paths`; same space check as `run_backup`.
+    /// Backs up only `paths`; same checks as `run_backup`.
     pub fn run_backup_selected(&self, source: &dyn BackupSource, paths: Vec<String>, sink: Arc<dyn ProgressSink>)
         -> Result<BackupReport> {
-        self.run_checked(source, Some(&paths), sink)
+        self.run_backup_to(source, Some(paths), None, &SinkObserver(sink))
+    }
+
+    /// Paths of `clips` that are safe to delete from the camera: each has a verified copy whose
+    /// size equals the clip's `size_bytes` on every destination in `destination_ids`, or, when
+    /// None, on at least one enabled destination. An empty id list allows nothing.
+    pub fn deletable_clips(&self, clips: &[MediaItem], destination_ids: Option<&[String]>) -> Result<Vec<String>> {
+        let all = self.list_destinations()?;
+        let idx = self.index()?;
+        let mut out = Vec::new();
+        for c in clips {
+            let has = |id: &str| -> Result<bool> { Ok(idx.verified_size(&c.path, id)? == Some(c.size_bytes)) };
+            let ok = match destination_ids {
+                Some(ids) => {
+                    let mut all_ok = !ids.is_empty();
+                    for id in ids {
+                        all_ok &= all.iter().any(|d| &d.id == id) && has(id)?;
+                    }
+                    all_ok
+                }
+                None => {
+                    let mut any = false;
+                    for d in all.iter().filter(|d| d.enabled) {
+                        any |= has(&d.id)?;
+                    }
+                    any
+                }
+            };
+            if ok {
+                out.push(c.path.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// Deletes `paths` from the source. With `require_verified`, a path is skipped unless it has a
+    /// verified copy of its current size on at least one enabled destination. Paths not on the
+    /// source are skipped.
+    pub fn delete_clips(&self, source: &dyn BackupSource, paths: &[String], require_verified: bool)
+        -> Result<DeleteReport> {
+        let listed = source.list()?;
+        let mut report = DeleteReport { deleted: Vec::new(), skipped: Vec::new(), errors: Vec::new() };
+        let on_source: Vec<MediaItem> = paths.iter().filter_map(|p| listed.iter().find(|c| &c.path == p).cloned()).collect();
+        let allowed = if require_verified { self.deletable_clips(&on_source, None)? } else { paths.to_vec() };
+        for p in paths {
+            if !on_source.iter().any(|c| &c.path == p) || !allowed.contains(p) {
+                report.skipped.push(p.clone());
+                continue;
+            }
+            match source.delete(p) {
+                Ok(()) => report.deleted.push(p.clone()),
+                Err(e) => report.errors.push(format!("{p}: {e}")),
+            }
+        }
+        Ok(report)
+    }
+
+    /// Per clip on the source (only `paths` when given): its verified and missing destinations.
+    pub fn clip_backup_status(&self, source: &dyn BackupSource, paths: Option<&[String]>)
+        -> Result<Vec<ClipBackupStatus>> {
+        let dests = self.list_destinations()?;
+        let idx = self.index()?;
+        let mut out = Vec::new();
+        for c in source.list()? {
+            if paths.is_some_and(|p| !p.contains(&c.path)) {
+                continue;
+            }
+            let mut verified = Vec::new();
+            let mut missing = Vec::new();
+            for d in &dests {
+                if idx.verified_size(&c.path, &d.id)? == Some(c.size_bytes) {
+                    verified.push(d.id.clone());
+                } else if d.enabled {
+                    missing.push(d.id.clone());
+                }
+            }
+            out.push(ClipBackupStatus {
+                path: c.path,
+                name: c.name,
+                size_bytes: c.size_bytes,
+                verified_destination_ids: verified,
+                missing_destination_ids: missing,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Records an agent's request to delete `paths` from the camera. Only clips that are on the
+    /// source and have a verified copy are accepted; returns the request and the rejected paths.
+    /// Errors when none is accepted. Nothing is deleted until `approve_delete_request`.
+    pub fn request_delete(&self, source: &dyn BackupSource, caller: &str, paths: &[String])
+        -> Result<(DeleteRequest, Vec<String>)> {
+        let listed = source.list()?;
+        let on_source: Vec<MediaItem> = paths.iter().filter_map(|p| listed.iter().find(|c| &c.path == p).cloned()).collect();
+        let ok = self.deletable_clips(&on_source, None)?;
+        let rejected: Vec<String> = paths.iter().filter(|p| !ok.contains(p)).cloned().collect();
+        if ok.is_empty() {
+            return Err(CamError::Destination {
+                msg: "none of these clips has a verified backup copy; back them up first".into(),
+            });
+        }
+        let total: u64 = on_source.iter().filter(|c| ok.contains(&c.path)).map(|c| c.size_bytes).sum();
+        let idx = self.index()?;
+        let id = idx.insert_delete_request(caller, &ok, total)?;
+        let req = self
+            .delete_requests(None)?
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| CamError::Other { msg: "delete request not saved".into() })?;
+        Ok((req, rejected))
+    }
+
+    /// Delete requests with `status` (None: all), oldest first.
+    pub fn delete_requests(&self, status: Option<&str>) -> Result<Vec<DeleteRequest>> {
+        Ok(self
+            .index()?
+            .delete_requests(status)?
+            .into_iter()
+            .map(|r| DeleteRequest {
+                id: r.id,
+                created_at: r.created_at,
+                caller: r.caller,
+                paths: r.paths,
+                total_bytes: r.total_bytes,
+                status: r.status,
+                note: r.note,
+            })
+            .collect())
+    }
+
+    /// Approves a pending request and deletes its clips, each only if it still has a verified
+    /// copy. Errors when the request is not pending.
+    pub fn approve_delete_request(&self, source: &dyn BackupSource, id: i64) -> Result<DeleteReport> {
+        let idx = self.index()?;
+        let req = idx
+            .delete_requests(Some("pending"))?
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| CamError::Other { msg: format!("delete request {id} is not pending") })?;
+        if !idx.decide_delete_request(id, "approved")? {
+            return Err(CamError::Other { msg: format!("delete request {id} is not pending") });
+        }
+        let report = self.delete_clips(source, &req.paths, true);
+        let note = match &report {
+            Ok(r) => format!("deleted {}, skipped {}, errors {}", r.deleted.len(), r.skipped.len(), r.errors.len()),
+            Err(e) => format!("failed: {e}"),
+        };
+        idx.set_delete_note(id, &note)?;
+        report
+    }
+
+    /// Denies a pending request. Errors when it is not pending.
+    pub fn deny_delete_request(&self, id: i64) -> Result<()> {
+        if !self.index()?.decide_delete_request(id, "denied")? {
+            return Err(CamError::Other { msg: format!("delete request {id} is not pending") });
+        }
+        Ok(())
+    }
+
+    /// Destinations with reachability, free space and last backup time. Never mounts anything
+    /// and never contacts S3.
+    pub fn list_destinations_with_space(&self) -> Result<Vec<DestinationStatus>> {
+        let idx = self.index()?;
+        let mut out = Vec::new();
+        for d in self.list_destinations()? {
+            let root = match &d.kind {
+                DestinationKind::Folder { path } => Some(Some(PathBuf::from(path))),
+                DestinationKind::Smb { url, .. } => smb::mounted_folder(url).map(Some),
+                DestinationKind::S3 { .. } => None,
+            };
+            let (reachable, free) = match root {
+                Some(Some(r)) => {
+                    // An SMB sub-folder may not exist yet: measure the nearest existing parent.
+                    let measured = match &d.kind {
+                        DestinationKind::Folder { .. } => Some(r.clone()).filter(|r| r.is_dir()),
+                        _ => r.ancestors().find(|a| a.is_dir()).map(Path::to_path_buf),
+                    };
+                    (Some(measured.is_some()), measured.and_then(|m| self.probe.free_bytes(&m).ok()))
+                }
+                _ => (None, None),
+            };
+            out.push(DestinationStatus {
+                last_backup_unix: idx.last_verified(&d.id)?,
+                destination: d,
+                reachable,
+                free_bytes: free,
+            });
+        }
+        Ok(out)
     }
 
     /// Verified copies on folder destinations and currently mounted SMB shares whose file exists
@@ -546,4 +1011,69 @@ pub fn clip_copies(paths: Vec<String>) -> Result<Vec<ClipCopies>> {
 #[uniffi::export]
 pub fn has_verified_copy(path: String) -> Result<bool> {
     BackupManager::system().has_verified_copy(path)
+}
+
+#[uniffi::export]
+pub fn backup_plan_to(
+    camera: Arc<Camera>,
+    paths: Option<Vec<String>>,
+    destination_ids: Option<Vec<String>>,
+) -> Result<BackupPlan> {
+    BackupManager::system().backup_plan_to(camera.as_ref(), paths, destination_ids)
+}
+
+#[uniffi::export]
+pub fn run_backup_to(
+    camera: Arc<Camera>,
+    paths: Option<Vec<String>>,
+    destination_ids: Option<Vec<String>>,
+    observer: Arc<dyn BackupObserver>,
+) -> Result<BackupReport> {
+    BackupManager::system().run_backup_to(camera.as_ref(), paths, destination_ids, observer.as_ref())
+}
+
+/// True while a backup of the app's data folder is running (in this process).
+#[uniffi::export]
+pub fn backup_running() -> bool {
+    BackupManager::system().is_running()
+}
+
+#[uniffi::export]
+pub fn list_destinations_with_space() -> Result<Vec<DestinationStatus>> {
+    BackupManager::system().list_destinations_with_space()
+}
+
+/// Paths of `clips` (as listed by the camera) that are safe to delete: a verified copy with the
+/// same size on every destination in `destination_ids`, or on at least one enabled destination
+/// when None.
+#[uniffi::export]
+pub fn deletable_clips(clips: Vec<MediaItem>, destination_ids: Option<Vec<String>>) -> Result<Vec<String>> {
+    BackupManager::system().deletable_clips(&clips, destination_ids.as_deref())
+}
+
+#[uniffi::export]
+pub fn delete_clips(camera: Arc<Camera>, paths: Vec<String>, require_verified: bool) -> Result<DeleteReport> {
+    BackupManager::system().delete_clips(camera.as_ref(), &paths, require_verified)
+}
+
+#[uniffi::export]
+pub fn clip_backup_status(camera: Arc<Camera>, paths: Option<Vec<String>>) -> Result<Vec<ClipBackupStatus>> {
+    BackupManager::system().clip_backup_status(camera.as_ref(), paths.as_deref())
+}
+
+/// Delete-from-camera requests made by agents that wait for the owner, oldest first.
+#[uniffi::export]
+pub fn pending_delete_requests() -> Result<Vec<DeleteRequest>> {
+    BackupManager::system().delete_requests(Some("pending"))
+}
+
+/// Approves the request and deletes its clips that still have a verified copy.
+#[uniffi::export]
+pub fn approve_delete_request(camera: Arc<Camera>, id: i64) -> Result<DeleteReport> {
+    BackupManager::system().approve_delete_request(camera.as_ref(), id)
+}
+
+#[uniffi::export]
+pub fn deny_delete_request(id: i64) -> Result<()> {
+    BackupManager::system().deny_delete_request(id)
 }

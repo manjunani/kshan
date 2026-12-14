@@ -71,7 +71,7 @@ fn r034_refuses_when_destination_short_and_names_it() {
     assert!(!plan.ok);
     assert_eq!(plan.clip_count, 3);
     assert_eq!(plan.bytes_needed, total);
-    assert_eq!(plan.staging_free_bytes, 500 * GB);
+    assert_eq!(plan.staging_free_bytes, 0, "nothing is staged on the Mac any more");
     let d = plan.destinations.iter().find(|d| d.name == "Disk").unwrap();
     assert_eq!((d.free_bytes, d.needed_bytes, d.ok, d.kind_label.as_str()), (Some(GB), total, false, "Folder"));
     let n = plan.destinations.iter().find(|d| d.name == "Big NAS").unwrap();
@@ -99,24 +99,23 @@ fn r034_refuses_when_destination_short_and_names_it() {
 }
 
 #[test]
-fn r034_staging_needs_largest_clip_plus_headroom() {
+fn r034_mac_space_is_not_needed_any_more() {
     let (tmp, mut m) = manager();
     let src = camera(tmp.path(), 3);
     let disk = tmp.path().join("disk");
     std::fs::create_dir_all(&disk).unwrap();
     m.add_folder_destination("Disk".into(), disk.to_string_lossy().into()).unwrap();
-    let largest = src.list().unwrap().iter().map(|c| c.size_bytes).max().unwrap();
 
-    let probe = FakeProbe::new(500 * GB);
-    probe.set(&m.data_dir().join("staging"), largest + HEADROOM_BYTES - 1);
+    // The Mac's own disk (data folder) is full; only the destination counts.
+    let probe = FakeProbe::new(0);
+    probe.set(&disk, 500 * GB);
     m.set_free_space_probe(probe.clone());
     let plan = m.backup_plan(&src, None).unwrap();
-    assert!(!plan.ok);
-    assert!(plan.message.contains("staging"), "{}", plan.message);
-    assert!(plan.destinations.iter().all(|d| d.ok));
-
-    probe.set(&m.data_dir().join("staging"), largest + HEADROOM_BYTES);
-    assert!(m.backup_plan(&src, None).unwrap().ok);
+    assert!(plan.ok, "{}", plan.message);
+    assert!(!plan.message.contains("staging"), "{}", plan.message);
+    let r = m.run_backup(&src, Arc::new(NoProgress)).unwrap();
+    assert_eq!((r.copied, r.failed), (3, 0), "{:?}", r.errors);
+    assert!(!m.data_dir().join("staging").exists());
 }
 
 #[test]
@@ -126,11 +125,10 @@ fn r034_offline_folder_is_not_a_refusal() {
     let gone = tmp.path().join("Volumes/Unplugged");
     m.add_folder_destination("Unplugged".into(), gone.to_string_lossy().into()).unwrap();
     m.set_free_space_probe(FakeProbe::new(0));
-    // Staging is full too, but that is only checked against clips to copy, which there are.
     let plan = m.backup_plan(&src, None).unwrap();
     assert_eq!(plan.destinations[0].free_bytes, None);
     assert!(plan.destinations[0].ok);
-    assert!(!plan.ok, "staging with 0 bytes free must refuse: {}", plan.message);
+    assert!(plan.ok, "{}", plan.message);
 }
 
 #[test]

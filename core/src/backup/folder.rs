@@ -1,12 +1,11 @@
-//! Folder destination (local or external drive, and mounted SMB shares).
+//! Folder destination (local or external drive, and mounted SMB shares). A clip is written to
+//! "<final>.part", fsynced and renamed, so no partial file ever carries the final name.
 
-use super::engine::{cancelled_err, hash_reader, Store, CHUNK};
-use super::index::Index;
+use super::engine::{hash_reader, ObjectWriter, Store, Tick};
 use super::WriteHook;
-use crate::common::ProgressSink;
 use crate::error::{CamError, Result};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct FolderStore {
@@ -40,52 +39,63 @@ impl FolderStore {
         }
         Ok(self.root.join(rel))
     }
+}
 
-    fn copy(src: &Path, dst: &Path, size: u64, label: &str, sink: &dyn ProgressSink) -> Result<()> {
-        let mut input = File::open(src)?;
-        let mut out = File::create(dst)?;
-        let mut buf = vec![0u8; CHUNK];
-        let mut done = 0u64;
-        loop {
-            if sink.is_cancelled() {
-                return Err(cancelled_err());
-            }
-            let n = input.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            out.write_all(&buf[..n])?;
-            done += n as u64;
-            sink.progress(label.to_string(), done, size);
+/// Writes "<final>.part"; dropped before `finish`, it removes the part file.
+struct FolderWriter<'a> {
+    store: &'a FolderStore,
+    dst: PathBuf,
+    part: PathBuf,
+    file: Option<File>,
+}
+
+impl ObjectWriter for FolderWriter<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        match self.file.as_mut() {
+            Some(f) => Ok(f.write_all(data)?),
+            None => Err(CamError::Other { msg: "write after finish".into() }),
         }
-        out.sync_all()?;
+    }
+
+    fn finish(mut self: Box<Self>, _sha: &str) -> Result<()> {
+        let f = self.file.take().ok_or_else(|| CamError::Other { msg: "finished twice".into() })?;
+        let synced = f.sync_all();
+        drop(f);
+        if let Err(e) = synced.map_err(CamError::from).and_then(|_| Ok(std::fs::rename(&self.part, &self.dst)?)) {
+            let _ = std::fs::remove_file(&self.part);
+            return Err(e);
+        }
+        if let Some(h) = &self.store.hook {
+            h(&self.store.dest_id, &self.dst);
+        }
         Ok(())
     }
 }
 
+impl Drop for FolderWriter<'_> {
+    fn drop(&mut self) {
+        if let Some(f) = self.file.take() {
+            drop(f);
+            let _ = std::fs::remove_file(&self.part);
+        }
+    }
+}
+
 impl Store for FolderStore {
-    fn put(&self, rel: &str, src: &Path, size: u64, _sha: &str, _idx: &Index, label: &str, sink: &dyn ProgressSink)
-        -> Result<()> {
+    fn begin(&self, rel: &str, _size: u64) -> Result<Box<dyn ObjectWriter + '_>> {
         let dst = self.path(rel)?;
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let part = part_path(&dst);
-        if let Err(e) = Self::copy(src, &part, size, label, sink) {
-            let _ = std::fs::remove_file(&part);
-            return Err(e);
-        }
-        std::fs::rename(&part, &dst)?;
-        if let Some(h) = &self.hook {
-            h(&self.dest_id, &dst);
-        }
-        Ok(())
+        let file = File::create(&part)?;
+        Ok(Box::new(FolderWriter { store: self, dst, part, file: Some(file) }))
     }
 
-    fn read_back(&self, rel: &str, label: &str, sink: &dyn ProgressSink) -> Result<(u64, String)> {
+    fn read_back(&self, rel: &str, tick: &dyn Tick) -> Result<(u64, String)> {
         let p = self.path(rel)?;
         let total = std::fs::metadata(&p)?.len();
-        hash_reader(&mut File::open(&p)?, total, label, sink)
+        hash_reader(&mut File::open(&p)?, total, tick)
     }
 
     fn put_small(&self, rel: &str, data: &[u8]) -> Result<()> {
