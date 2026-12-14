@@ -3,6 +3,7 @@
 //! time); deleting from the camera only records a request the owner approves in the Kshan app.
 
 use camhub_core::agentlink;
+use camhub_core::harness;
 use camhub_core::backup::{BackupEvent, BackupManager, BackupObserver, BackupPhase, BackupReport, DestinationKind};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -128,9 +129,19 @@ pub fn backup_status(args: &Value) -> Result<String, String> {
     Ok(Value::Array(out).to_string())
 }
 
-pub fn start_backup(args: &Value) -> Result<String, String> {
+/// Starts a backup for `caller`. The owner's rules can narrow the destinations (when the agent
+/// names none, only the allowed ones are used) and cap the bytes per day.
+pub fn start_backup(caller: &str, args: &Value) -> Result<String, String> {
     let paths = str_list(args, "paths")?;
-    let ids = str_list(args, "destination_ids")?;
+    let mut ids = str_list(args, "destination_ids")?;
+    if ids.is_none() {
+        if let Some(allowed) = harness::allowed_destinations(caller) {
+            if allowed.is_empty() {
+                return Err("Not allowed: the owner's rules allow no backup destinations for this agent.".into());
+            }
+            ids = Some(allowed);
+        }
+    }
     let mut all = jobs().lock().unwrap_or_else(|e| e.into_inner());
     if all.iter().any(|r| r.job.state.lock().map(|s| s.finished.is_none()).unwrap_or(false)) {
         return Err("a backup job is already running; check it with backup_progress or stop it with cancel_backup".into());
@@ -145,6 +156,10 @@ pub fn start_backup(args: &Value) -> Result<String, String> {
     if !plan.ok {
         return Err(plan.message);
     }
+    if let Some(msg) = harness::over_daily_limit(caller, plan.bytes_needed) {
+        return Err(msg);
+    }
+    harness::add_usage(caller, plan.bytes_needed);
     let id = format!("backup-{}-{}", chrono_now(), rand_hex());
     let job = Arc::new(Job { id: id.clone(), cancel: AtomicBool::new(false), state: Mutex::new(JobState::default()) });
     let j2 = job.clone();
@@ -213,6 +228,19 @@ pub fn delete_from_camera(caller: &str, args: &Value) -> Result<String, String> 
     Ok(json!({ "request_id": req.id, "status": req.status, "accepted": req.paths, "total_bytes": req.total_bytes,
         "rejected_without_verified_copy": rejected,
         "message": "Delete request sent to Kshan. Nothing is deleted until the owner approves it in the app; each clip is checked again for a verified copy then." }).to_string())
+}
+
+/// The owner's rules allow deleting without asking: records the request and approves it at once.
+/// Each clip is deleted only when it still has a checked backup copy (never weakened by rules).
+pub fn delete_from_camera_now(caller: &str, args: &Value) -> Result<String, String> {
+    let paths = str_list(args, "paths")?.filter(|p| !p.is_empty()).ok_or("paths is required (a non-empty list)")?;
+    let cam = agentlink::camera().map_err(|e| e.to_string())?;
+    let m = BackupManager::system();
+    let (req, rejected) = m.request_delete(cam.as_ref(), caller, &paths).map_err(|e| e.to_string())?;
+    let rep = m.approve_delete_request(cam.as_ref(), req.id).map_err(|e| e.to_string())?;
+    Ok(json!({ "request_id": req.id, "status": "approved", "deleted": rep.deleted, "skipped": rep.skipped, "errors": rep.errors,
+        "rejected_without_verified_copy": rejected,
+        "message": "The owner's rules allow this. Only clips with a checked backup copy were deleted." }).to_string())
 }
 
 /// Cancels a running job and waits for it (stdin closed: the client went away).

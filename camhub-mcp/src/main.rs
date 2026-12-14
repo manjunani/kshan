@@ -7,16 +7,23 @@
 //! records a request the owner approves in the app (see `backup_tools`). The video-job tools and the `one_prompt_video` prompt let several agents work on
 //! one video (see `camhub_core::crew`).
 //!
+//! Before every call the owner's rules in Kshan decide (see `camhub_core::harness::rules`): Never
+//! refuses with a clear message, Ask waits for Approve/Deny, Allow runs and logs. Quiet hours, the
+//! daily GB limit and allowed backup destinations apply too. Agents can read the rules
+//! (get_rules) but never change them.
+//!
 //! Env: CAMHUB_DATA_DIR (shared with the app), CAMHUB_CAMERA_URL (fixed camera address),
 //! CAMHUB_APPROVAL_TIMEOUT_S (default 60).
 
 mod backup_tools;
+mod harness_tools;
 
 use base64::Engine;
 use camhub_core::agentlink::{self, store, ApprovalOutcome, OFF_MSG};
 use camhub_core::coach::list_takes;
 use camhub_core::common::NoProgress;
 use camhub_core::crew::{self, Board};
+use camhub_core::harness::{self, rules, Gate};
 use camhub_core::studio;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -89,8 +96,29 @@ fn tools() -> Value {
           "inputSchema": job_id_schema() },
         { "name": "cancel_backup", "description": "Stops a backup job. Copies already checked stay; no partial file is left under a clip's name.",
           "inputSchema": job_id_schema() },
-        { "name": "delete_from_camera", "description": "Asks the owner to delete clips from the camera. Does not delete anything itself: it sends a request that the owner approves or denies in Kshan. Only clips with a verified backup copy are accepted; returns the request id, the accepted and the rejected paths.",
+        { "name": "delete_from_camera", "description": "Asks the owner to delete clips from the camera. Normally it does not delete anything itself: it sends a request that the owner approves or denies in Kshan. Only clips with a verified backup copy are accepted; returns the request id, the accepted and the rejected paths. If the owner's rules allow deleting without asking, the checked clips are deleted at once.",
           "inputSchema": { "type": "object", "properties": { "paths": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }, "required": ["paths"], "additionalProperties": false } },
+        { "name": "list_sources", "description": "SD cards and folders added to Kshan: id, path, label and when added.", "inputSchema": none },
+        { "name": "add_source", "description": "Adds a folder (an SD card, a DJI or Insta360 export folder) to Kshan's library. Needs the owner's approval in Kshan unless their rules allow it.",
+          "inputSchema": { "type": "object", "properties": {
+              "path": { "type": "string", "description": "Absolute path of a folder." },
+              "label": { "type": "string", "description": "Optional name, for example \"DJI\" or \"SD card\"." } },
+            "required": ["path"], "additionalProperties": false } },
+        { "name": "remove_source", "description": "Removes an SD card or folder from Kshan's library. Its files stay where they are. Needs the owner's approval unless their rules allow it.",
+          "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"], "additionalProperties": false } },
+        { "name": "list_library", "description": "The whole library: clips on the camera with backup status (backed_up, verified and missing destination ids), clips in the added SD cards and folders, and backed-up copies playable from this Mac.",
+          "inputSchema": { "type": "object", "properties": { "include": { "type": "array", "items": { "type": "string", "enum": ["camera", "folders", "backups"] }, "description": "Only these parts; leave out for all." } }, "additionalProperties": false } },
+        { "name": "export_clip", "description": "Exports a trimmed copy of a local clip (start_s to end_s) in 16:9, 9:16 or 1:1 into Kshan's exports folder and returns its path. The source clip is never changed. Needs the owner's approval unless their rules allow it.",
+          "inputSchema": { "type": "object", "properties": {
+              "path": { "type": "string", "description": "Absolute path of a local clip." },
+              "start_s": { "type": "number", "minimum": 0 }, "end_s": { "type": "number" },
+              "aspect": { "type": "string", "enum": studio::ASPECTS },
+              "name": { "type": "string", "description": "Output file name without extension." } },
+            "required": ["path", "start_s", "end_s"], "additionalProperties": false } },
+        { "name": "list_recipes", "description": "The owner's recipes (When this happens, then do that): id, name, on or off, what it does, last run and result.", "inputSchema": none },
+        { "name": "set_recipe_enabled", "description": "Turns one of the owner's recipes on or off. Needs the owner's approval unless their rules allow it.",
+          "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "enabled": { "type": "boolean" } }, "required": ["id", "enabled"], "additionalProperties": false } },
+        { "name": "get_rules", "description": "The owner's rules for you: per tool allow, ask or never; limits (GB per day, quiet hours, allowed backup destinations); fixed protections. Read-only: agents cannot change rules.", "inputSchema": none },
     ]);
     tools
 }
@@ -169,10 +197,17 @@ fn plan_schema() -> Value {
 /// What a tool produced: MCP content blocks.
 struct Done {
     content: Vec<Value>,
+    /// Audit note; "ok" when None.
+    note: Option<String>,
 }
 
 fn text(t: impl Into<String>) -> Done {
-    Done { content: vec![json!({ "type": "text", "text": t.into() })] }
+    Done { content: vec![json!({ "type": "text", "text": t.into() })], note: None }
+}
+
+/// A result with its audit note (the timeline reads ids from it for Undo).
+fn noted((t, note): (String, String)) -> Done {
+    Done { note: Some(note), ..text(t) }
 }
 
 fn camera_status() -> Result<Done, String> {
@@ -238,6 +273,7 @@ fn snapshot() -> Result<Done, String> {
                 image(&jpeg),
                 json!({ "type": "text", "text": format!("Live viewfinder frame, {:.1} s old ({} bytes).", age.as_secs_f64(), jpeg.len()) }),
             ],
+            note: None,
         });
     }
     let cam = agentlink::camera().map_err(|e| e.to_string())?;
@@ -247,6 +283,7 @@ fn snapshot() -> Result<Done, String> {
             image(&jpeg),
             json!({ "type": "text", "text": format!("Thumbnail of the newest clip {path} ({} bytes); no live viewfinder frame in the last 5 s.", jpeg.len()) }),
         ],
+        note: None,
     })
 }
 
@@ -304,7 +341,8 @@ fn start_video_job(args: &Value) -> Result<Done, String> {
         _ => return Err("clips must be a list of paths".into()),
     };
     let aspect = args.get("aspect").and_then(|a| a.as_str());
-    Board::app().start_job(&prompt, &clips, aspect).map(|j| job_text(&j)).map_err(|e| e.to_string())
+    let j = Board::app().start_job(&prompt, &clips, aspect).map_err(|e| e.to_string())?;
+    Ok(Done { note: Some(format!("started job {}", j.id)), ..job_text(&j) })
 }
 
 fn get_video_job(args: &Value) -> Result<Done, String> {
@@ -379,6 +417,32 @@ fn audit(caller: &str, tool: &str, decision: &str, bytes: u64, note: &str) {
     }
 }
 
+/// Tools that waited for approval before rules existed; when a rule allows one, the audit row
+/// says "allowed" instead of "auto".
+const ASK_BY_DEFAULT: [&str; 7] = ["snapshot", "record_clip", "render_edit", "export_clip", "add_source", "remove_source", "set_recipe_enabled"];
+
+/// The approvals-bar line for `name`.
+fn approval_summary(caller: &str, name: &str, args: &Value, checked: Option<&studio::CheckedPlan>) -> String {
+    let arg = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    match (name, checked) {
+        ("snapshot", _) => format!("{caller} wants a camera snapshot"),
+        ("render_edit", Some(c)) => studio::approval_summary(caller, c),
+        ("export_clip", Some(c)) => {
+            let s = &c.plan.segments[0];
+            let file = std::path::Path::new(&s.path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            format!("{caller} wants to export {file} from {:.1} s to {:.1} s ({})", s.in_s, s.out_s, c.plan.aspect)
+        }
+        ("record_clip", _) => format!("{caller} wants to record a {}-second clip", args.get("seconds").and_then(|s| s.as_u64()).unwrap_or(0)),
+        ("add_source", _) => format!("{caller} wants to add the folder {} to Kshan", arg("path")),
+        ("remove_source", _) => format!("{caller} wants to remove a source from Kshan (its files stay)"),
+        ("set_recipe_enabled", _) => {
+            let on = args.get("enabled").and_then(|e| e.as_bool()) == Some(true);
+            format!("{caller} wants to turn {} the recipe {}", if on { "on" } else { "off" }, arg("id"))
+        }
+        _ => format!("{caller} wants to {}", rules::tool_label(name).to_lowercase()),
+    }
+}
+
 /// Runs one tools/call and returns the MCP result object (errors become isError results).
 fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
     let fail = |msg: String| json!({ "content": [{ "type": "text", "text": msg }], "isError": true });
@@ -387,10 +451,21 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
         audit(caller, name, "off", 0, &msg);
         return fail(msg);
     }
-    if name == crew::PUBLISH_TOOL {
-        return publish_video(caller, args);
+    // The owner's rules decide first: Never, quiet hours, limits and destinations refuse here.
+    let gate = harness::gate(caller, name, args);
+    if let Gate::Refuse(msg) = &gate {
+        audit(caller, name, "blocked", 0, msg);
+        return fail(msg.clone());
     }
-    let needs_approval = matches!(name, "snapshot" | "record_clip" | "render_edit");
+    if name == crew::PUBLISH_TOOL {
+        // Allow skips the approval card; public uploads always come back as Ask from the gate.
+        return if gate == Gate::Run {
+            agentlink::with_preapproval(caller, crew::PUBLISH_TOOL, || publish_video(caller, args))
+        } else {
+            publish_video(caller, args)
+        };
+    }
+    let needs_approval = gate == Gate::Ask && name != "delete_from_camera";
     let render_job = if name == "render_edit" { args.get("job_id").and_then(|j| j.as_str()).map(String::from) } else { None };
     // Edit plans are parsed and checked before any approval is asked for.
     let mut checked: Option<studio::CheckedPlan> = None;
@@ -416,7 +491,16 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
             }
         }
     }
-    let mut decision = "auto";
+    if name == "export_clip" {
+        match harness_tools::export_plan(args) {
+            Ok(c) => checked = Some(c),
+            Err(e) => {
+                audit(caller, name, "error", 0, &e);
+                return fail(e);
+            }
+        }
+    }
+    let mut decision = if gate == Gate::Run && ASK_BY_DEFAULT.contains(&name) { "allowed" } else { "auto" };
     let run: Box<dyn FnOnce() -> Result<Done, String>> = match name {
         "camera_status" => Box::new(camera_status),
         "list_clips" => Box::new(list_clips),
@@ -453,27 +537,39 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
                 Ok(done)
             })
         }
+        "export_clip" => {
+            let c = checked.clone().expect("checked above");
+            Box::new(move || render_edit(&c))
+        }
         "start_video_job" => Box::new(|| start_video_job(args)),
         "get_video_job" => Box::new(|| get_video_job(args)),
         "claim_task" => Box::new(|| claim_task(args)),
         "submit_task" => Box::new(|| submit_task(args)),
         "list_destinations" => Box::new(|| backup_tools::list_destinations().map(text)),
         "backup_status" => Box::new(|| backup_tools::backup_status(args).map(text)),
-        "start_backup" => Box::new(|| backup_tools::start_backup(args).map(text)),
+        "start_backup" => Box::new(move || backup_tools::start_backup(caller, args).map(text)),
         "backup_progress" => Box::new(|| backup_tools::backup_progress(args).map(text)),
         "cancel_backup" => Box::new(|| backup_tools::cancel_backup(args).map(text)),
+        "delete_from_camera" if gate == Gate::Run => {
+            // Allowed by the owner's rules; a checked copy is still required for every clip.
+            decision = "allowed";
+            Box::new(move || backup_tools::delete_from_camera_now(caller, args).map(text))
+        }
         "delete_from_camera" => {
             decision = "requested";
             Box::new(move || backup_tools::delete_from_camera(caller, args).map(text))
         }
+        "list_sources" => Box::new(|| harness_tools::list_sources().map(text)),
+        "add_source" => Box::new(|| harness_tools::add_source(args).map(noted)),
+        "remove_source" => Box::new(|| harness_tools::remove_source(args).map(noted)),
+        "list_library" => Box::new(|| harness_tools::list_library(args).map(text)),
+        "list_recipes" => Box::new(|| harness_tools::list_recipes().map(text)),
+        "set_recipe_enabled" => Box::new(move || harness_tools::set_recipe_enabled(caller, args).map(noted)),
+        "get_rules" => Box::new(move || harness_tools::get_rules(caller).map(text)),
         _ => unreachable!("checked by the caller"),
     };
     if needs_approval {
-        let summary = match name {
-            "snapshot" => format!("{caller} wants a camera snapshot"),
-            "render_edit" => studio::approval_summary(caller, checked.as_ref().expect("checked above")),
-            _ => format!("{caller} wants to record a {}-second clip", args.get("seconds").and_then(|s| s.as_u64()).unwrap_or(0)),
-        };
+        let summary = approval_summary(caller, name, args, checked.as_ref());
         match agentlink::request_approval_status(caller, name, &summary, agentlink::approvals::default_timeout_s()) {
             Ok(ApprovalOutcome::Approved) => decision = "approved",
             Ok(o) => {
@@ -490,14 +586,18 @@ fn call_tool(caller: &str, name: &str, args: &Value) -> Value {
     match run() {
         Ok(d) => {
             let result = json!({ "content": d.content });
-            // A rendered edit's audit note is its output file, so the app can show it.
-            let note = if name == "render_edit" {
+            // A rendered file's audit note is its path, so the app can show it; its size counts
+            // toward the daily limit.
+            let rendered = if matches!(name, "render_edit" | "export_clip") {
                 d.content.first().and_then(|c| c["text"].as_str()).and_then(|t| serde_json::from_str::<Value>(t).ok())
-                    .and_then(|v| v["path"].as_str().map(|p| format!("rendered {p}")))
-                    .unwrap_or_else(|| "ok".into())
+                    .and_then(|v| v["path"].as_str().map(String::from))
             } else {
-                "ok".into()
+                None
             };
+            if let Some(p) = &rendered {
+                harness::add_usage(caller, std::fs::metadata(p).map(|m| m.len()).unwrap_or(0));
+            }
+            let note = d.note.clone().or_else(|| rendered.map(|p| format!("rendered {p}"))).unwrap_or_else(|| "ok".into());
             audit(caller, name, decision, result.to_string().len() as u64, &note);
             result
         }
@@ -539,7 +639,7 @@ fn main() {
                     "protocolVersion": PROTOCOL,
                     "capabilities": { "tools": { "listChanged": false }, "prompts": { "listChanged": false } },
                     "serverInfo": { "name": "kshan-mcp", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Kshan camera, editing and publishing tools. find_highlights, propose_edit and the video-job tools run at once; snapshot, record_clip, render_edit and publish_video wait for the user's approval in the Kshan app. start_backup runs in the background (poll backup_progress); delete_from_camera only sends a request the user approves in Kshan. For one request worked on by several agents, use the one_prompt_video prompt.",
+                    "instructions": "Kshan camera, editing, library and publishing tools. The owner's rules in Kshan decide each call: some run at once, some wait for the owner's approval in the Kshan app (by default snapshot, record_clip, render_edit, export_clip, publish_video, add_source, remove_source and set_recipe_enabled), some are refused. Call get_rules to see yours; you cannot change them. start_backup runs in the background (poll backup_progress); delete_from_camera normally only sends a request the owner approves in Kshan. For one request worked on by several agents, use the one_prompt_video prompt.",
                 }));
             }
             "ping" => reply(&out, id, json!({})),
