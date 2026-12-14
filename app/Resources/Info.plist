@@ -24,7 +24,7 @@
        SUEnableInstallerLauncherService / XPC settings are needed. Replace the placeholder key
        with the output of Sparkle's generate_keys; until then the updater stays off. -->
   <key>SUFeedURL</key><string>https://github.com/manjunani/kshan/releases/latest/download/appcast.xml</string>
-  <key>SUPublicEDKey</key><string>REPLACE_WITH_PUBLIC_ED_KEY</string>
+  <key>SUPublicEDKey</key><string>2VjZ+XELq99hGnXciIIZtCjCojFZidIltQMncEC5lbs=</string>
   <key>SUEnableAutomaticChecks</key><true/>
   <key>SUScheduledCheckInterval</key><integer>86400</integer>
   <key>SUAutomaticallyUpdate</key><false/>

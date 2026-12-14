@@ -6,7 +6,8 @@ What is planned for Kshan. Each item has a GitHub issue; comment there or open a
 ## Install and reach
 
 - Developer ID signing and Apple notarization, so the app opens without "Open Anyway".
-- Automatic updates (Sparkle 2, signed appcast on GitHub Releases).
+- Post-quantum update signatures: an ML-DSA-65 signature next to the Ed25519 one (hybrid), checked by
+  the app before an update installs.
 - Intel Mac support (universal build, including the bundled ffmpeg).
 - Homebrew cask: `brew install --cask kshan`.
 - Accessibility: VoiceOver labels for camera controls and the timeline, keyboard shortcuts, Reduce Motion.

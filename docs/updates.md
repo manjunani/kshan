@@ -65,7 +65,7 @@ Do this once. The private key never goes into the repository, a chat or a log.
    public key.
 
    ```sh
-   "$SPARKLE_BIN/generate_keys"
+   "$SPARKLE_BIN/generate_keys" --account kshan-updates
    ```
 
    Keep a backup of the private key (for example in your password manager). If it is lost,
@@ -77,7 +77,7 @@ Do this once. The private key never goes into the repository, a chat or a log.
 
    ```sh
    KEYFILE="$(mktemp -d)/sparkle_key"
-   "$SPARKLE_BIN/generate_keys" -x "$KEYFILE"
+   "$SPARKLE_BIN/generate_keys" --account kshan-updates -x "$KEYFILE"
    gh secret set SPARKLE_ED_PRIVATE_KEY -R manjunani/kshan < "$KEYFILE"
    rm -f "$KEYFILE"
    ```
@@ -85,7 +85,7 @@ Do this once. The private key never goes into the repository, a chat or a log.
 4. Put the public key into `app/Resources/Info.plist`, replacing `REPLACE_WITH_PUBLIC_ED_KEY`:
 
    ```sh
-   "$SPARKLE_BIN/generate_keys" -p     # prints the public key only
+   "$SPARKLE_BIN/generate_keys" --account kshan-updates -p     # prints the public key only
    ```
 
    Commit that change through a pull request. The public key is not secret.
