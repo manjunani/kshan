@@ -190,7 +190,7 @@ struct CameraView: View {
                         Label("Stop recording", systemImage: "stop.circle.fill").frame(minWidth: 120)
                     }
                     .tint(DS.bad).buttonStyle(.borderedProminent).controlSize(.large)
-                    .keyboardShortcut(.space, modifiers: [])
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
                 } else {
                     Button { if let c = app.camera { Task {
                         // The camera cannot record while it is in webcam mode for the viewfinder.
@@ -200,8 +200,8 @@ struct CameraView: View {
                         Label("Record", systemImage: "record.circle").frame(minWidth: 120)
                     }
                     .tint(DS.bad).buttonStyle(.borderedProminent).controlSize(.large).disabled(model.busy)
-                    .keyboardShortcut(.space, modifiers: [])
-                    .help("Start recording (Space)")
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .help("Start recording (⇧⌘R)")
                 }
                 if model.viewfinderOn {
                     Button("Stop viewfinder") { model.stopViewfinder() }

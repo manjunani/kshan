@@ -709,6 +709,282 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 
+/**
+ * Receives events of a run and controls it. Swift implements this; Rust calls it from several
+ * threads at once. While `is_paused` is true the run sleeps in 200 ms steps.
+ */
+public protocol BackupObserver: AnyObject, Sendable {
+    
+    func event(e: BackupEvent) 
+    
+    func isCancelled()  -> Bool
+    
+    func isPaused()  -> Bool
+    
+}
+/**
+ * Receives events of a run and controls it. Swift implements this; Rust calls it from several
+ * threads at once. While `is_paused` is true the run sleeps in 200 ms steps.
+ */
+open class BackupObserverImpl: BackupObserver, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_camhub_core_fn_clone_backupobserver(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_camhub_core_fn_free_backupobserver(handle, $0) }
+    }
+
+    
+
+    
+open func event(e: BackupEvent)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_method_backupobserver_event(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeBackupEvent_lower(e),uniffiCallStatus
+    )
+}
+}
+    
+open func isCancelled() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_method_backupobserver_is_cancelled(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func isPaused() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_method_backupobserver_is_paused(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceBackupObserver {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceBackupObserver = UniffiVTableCallbackInterfaceBackupObserver(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypeBackupObserver.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface BackupObserver: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypeBackupObserver.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface BackupObserver: handle missing in uniffiClone")
+            }
+        },
+        event: { (
+            uniffiHandle: UInt64,
+            e: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let e = e
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeBackupObserver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.event(
+                     e: try FfiConverterTypeBackupEvent_lift(e)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        isCancelled: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+
+            let makeCall: @Sendable () throws -> Bool = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterTypeBackupObserver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.isCancelled(
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        isPaused: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+
+            let makeCall: @Sendable () throws -> Bool = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterTypeBackupObserver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.isPaused(
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceBackupObserver> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceBackupObserver>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitBackupObserver() {
+    uniffi_camhub_core_fn_init_callback_vtable_backupobserver(UniffiCallbackInterfaceBackupObserver.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBackupObserver: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<BackupObserver>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = BackupObserver
+
+    public static func lift(_ handle: UInt64) throws -> BackupObserver {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return BackupObserverImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: BackupObserver) -> UInt64 {
+         if let rustImpl = value as? BackupObserverImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BackupObserver {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: BackupObserver, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBackupObserver_lift(_ handle: UInt64) throws -> BackupObserver {
+    return try FfiConverterTypeBackupObserver.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBackupObserver_lower(_ value: BackupObserver) -> UInt64 {
+    return FfiConverterTypeBackupObserver.lower(value)
+}
+
+
+
+
+
+
 public protocol CameraProtocol: AnyObject, Sendable {
     
     func baseUrl()  -> String
@@ -2326,16 +2602,130 @@ public func FfiConverterTypeAuditEntry_lift(_ buf: RustBuffer) throws -> AuditEn
 }
 
 
+/**
+ * One progress event of a run.
+ */
+public struct BackupEvent: Equatable, Hashable {
+    public var clipPath: String
+    public var clipName: String
+    /**
+     * None for clip-level events.
+     */
+    public var destinationId: String?
+    public var destinationName: String?
+    public var phase: BackupPhase
+    public var bytesDone: UInt64
+    public var bytesTotal: UInt64
+    /**
+     * Average speed of this stream so far.
+     */
+    public var bytesPerSec: UInt64
+    public var message: String?
+    /**
+     * 0-based position of the clip in this run.
+     */
+    public var clipIndex: UInt32
+    public var clipCount: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(clipPath: String, clipName: String, 
+        /**
+         * None for clip-level events.
+         */destinationId: String?, destinationName: String?, phase: BackupPhase, bytesDone: UInt64, bytesTotal: UInt64, 
+        /**
+         * Average speed of this stream so far.
+         */bytesPerSec: UInt64, message: String?, 
+        /**
+         * 0-based position of the clip in this run.
+         */clipIndex: UInt32, clipCount: UInt32) {
+        self.clipPath = clipPath
+        self.clipName = clipName
+        self.destinationId = destinationId
+        self.destinationName = destinationName
+        self.phase = phase
+        self.bytesDone = bytesDone
+        self.bytesTotal = bytesTotal
+        self.bytesPerSec = bytesPerSec
+        self.message = message
+        self.clipIndex = clipIndex
+        self.clipCount = clipCount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BackupEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBackupEvent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BackupEvent {
+        return
+            try BackupEvent(
+                clipPath: FfiConverterString.read(from: &buf), 
+                clipName: FfiConverterString.read(from: &buf), 
+                destinationId: FfiConverterOptionString.read(from: &buf), 
+                destinationName: FfiConverterOptionString.read(from: &buf), 
+                phase: FfiConverterTypeBackupPhase.read(from: &buf), 
+                bytesDone: FfiConverterUInt64.read(from: &buf), 
+                bytesTotal: FfiConverterUInt64.read(from: &buf), 
+                bytesPerSec: FfiConverterUInt64.read(from: &buf), 
+                message: FfiConverterOptionString.read(from: &buf), 
+                clipIndex: FfiConverterUInt32.read(from: &buf), 
+                clipCount: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BackupEvent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.clipPath, into: &buf)
+        FfiConverterString.write(value.clipName, into: &buf)
+        FfiConverterOptionString.write(value.destinationId, into: &buf)
+        FfiConverterOptionString.write(value.destinationName, into: &buf)
+        FfiConverterTypeBackupPhase.write(value.phase, into: &buf)
+        FfiConverterUInt64.write(value.bytesDone, into: &buf)
+        FfiConverterUInt64.write(value.bytesTotal, into: &buf)
+        FfiConverterUInt64.write(value.bytesPerSec, into: &buf)
+        FfiConverterOptionString.write(value.message, into: &buf)
+        FfiConverterUInt32.write(value.clipIndex, into: &buf)
+        FfiConverterUInt32.write(value.clipCount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBackupEvent_lift(_ buf: RustBuffer) throws -> BackupEvent {
+    return try FfiConverterTypeBackupEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBackupEvent_lower(_ value: BackupEvent) -> RustBuffer {
+    return FfiConverterTypeBackupEvent.lower(value)
+}
+
+
 public struct BackupPlan: Equatable, Hashable {
     /**
      * Clips that still need a copy on at least one enabled destination.
      */
     public var clipCount: UInt32
     /**
-     * Total size of those clips (each is staged on the Mac one at a time, so staging needs the
-     * largest one plus 2 GB).
+     * Total size of those clips.
      */
     public var bytesNeeded: UInt64
+    /**
+     * Always 0: clips stream straight to the destinations, nothing is staged on the Mac. Kept so
+     * existing callers still build.
+     */
     public var stagingFreeBytes: UInt64
     public var destinations: [DestinationSpace]
     public var ok: Bool
@@ -2351,9 +2741,12 @@ public struct BackupPlan: Equatable, Hashable {
          * Clips that still need a copy on at least one enabled destination.
          */clipCount: UInt32, 
         /**
-         * Total size of those clips (each is staged on the Mac one at a time, so staging needs the
-         * largest one plus 2 GB).
-         */bytesNeeded: UInt64, stagingFreeBytes: UInt64, destinations: [DestinationSpace], ok: Bool, 
+         * Total size of those clips.
+         */bytesNeeded: UInt64, 
+        /**
+         * Always 0: clips stream straight to the destinations, nothing is staged on the Mac. Kept so
+         * existing callers still build.
+         */stagingFreeBytes: UInt64, destinations: [DestinationSpace], ok: Bool, 
         /**
          * What to tell the user; names every destination that is short of space.
          */message: String) {
@@ -2775,6 +3168,84 @@ public func FfiConverterTypeCameraStatus_lift(_ buf: RustBuffer) throws -> Camer
 }
 
 
+public struct ClipBackupStatus: Equatable, Hashable {
+    public var path: String
+    public var name: String
+    public var sizeBytes: UInt64
+    /**
+     * Destinations (still configured) holding a verified copy of this size.
+     */
+    public var verifiedDestinationIds: [String]
+    /**
+     * Enabled destinations without one.
+     */
+    public var missingDestinationIds: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, name: String, sizeBytes: UInt64, 
+        /**
+         * Destinations (still configured) holding a verified copy of this size.
+         */verifiedDestinationIds: [String], 
+        /**
+         * Enabled destinations without one.
+         */missingDestinationIds: [String]) {
+        self.path = path
+        self.name = name
+        self.sizeBytes = sizeBytes
+        self.verifiedDestinationIds = verifiedDestinationIds
+        self.missingDestinationIds = missingDestinationIds
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ClipBackupStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeClipBackupStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ClipBackupStatus {
+        return
+            try ClipBackupStatus(
+                path: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                sizeBytes: FfiConverterUInt64.read(from: &buf), 
+                verifiedDestinationIds: FfiConverterSequenceString.read(from: &buf), 
+                missingDestinationIds: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ClipBackupStatus, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterSequenceString.write(value.verifiedDestinationIds, into: &buf)
+        FfiConverterSequenceString.write(value.missingDestinationIds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeClipBackupStatus_lift(_ buf: RustBuffer) throws -> ClipBackupStatus {
+    return try FfiConverterTypeClipBackupStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeClipBackupStatus_lower(_ value: ClipBackupStatus) -> RustBuffer {
+    return FfiConverterTypeClipBackupStatus.lower(value)
+}
+
+
 public struct ClipCopies: Equatable, Hashable {
     public var path: String
     public var verifiedDestinationIds: [String]
@@ -3028,6 +3499,189 @@ public func FfiConverterTypeCue_lift(_ buf: RustBuffer) throws -> Cue {
 }
 
 
+public struct DeleteReport: Equatable, Hashable {
+    /**
+     * Deleted from the camera.
+     */
+    public var deleted: [String]
+    /**
+     * Left on the camera because no verified copy matches (when required) or not on the camera.
+     */
+    public var skipped: [String]
+    /**
+     * "<path>: <error>" for deletes the camera refused.
+     */
+    public var errors: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Deleted from the camera.
+         */deleted: [String], 
+        /**
+         * Left on the camera because no verified copy matches (when required) or not on the camera.
+         */skipped: [String], 
+        /**
+         * "<path>: <error>" for deletes the camera refused.
+         */errors: [String]) {
+        self.deleted = deleted
+        self.skipped = skipped
+        self.errors = errors
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DeleteReport: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeleteReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeleteReport {
+        return
+            try DeleteReport(
+                deleted: FfiConverterSequenceString.read(from: &buf), 
+                skipped: FfiConverterSequenceString.read(from: &buf), 
+                errors: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DeleteReport, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.deleted, into: &buf)
+        FfiConverterSequenceString.write(value.skipped, into: &buf)
+        FfiConverterSequenceString.write(value.errors, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeleteReport_lift(_ buf: RustBuffer) throws -> DeleteReport {
+    return try FfiConverterTypeDeleteReport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeleteReport_lower(_ value: DeleteReport) -> RustBuffer {
+    return FfiConverterTypeDeleteReport.lower(value)
+}
+
+
+/**
+ * An agent's request to delete clips from the camera; the owner approves or denies it in the app.
+ */
+public struct DeleteRequest: Equatable, Hashable {
+    public var id: Int64
+    /**
+     * Unix seconds.
+     */
+    public var createdAt: Int64
+    /**
+     * The MCP client's self-reported name.
+     */
+    public var caller: String
+    /**
+     * Clips with a verified copy when the request was made (checked again on approval).
+     */
+    public var paths: [String]
+    public var totalBytes: UInt64
+    /**
+     * "pending", "approved" or "denied".
+     */
+    public var status: String
+    /**
+     * Result summary after approval.
+     */
+    public var note: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, 
+        /**
+         * Unix seconds.
+         */createdAt: Int64, 
+        /**
+         * The MCP client's self-reported name.
+         */caller: String, 
+        /**
+         * Clips with a verified copy when the request was made (checked again on approval).
+         */paths: [String], totalBytes: UInt64, 
+        /**
+         * "pending", "approved" or "denied".
+         */status: String, 
+        /**
+         * Result summary after approval.
+         */note: String?) {
+        self.id = id
+        self.createdAt = createdAt
+        self.caller = caller
+        self.paths = paths
+        self.totalBytes = totalBytes
+        self.status = status
+        self.note = note
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DeleteRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeleteRequest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeleteRequest {
+        return
+            try DeleteRequest(
+                id: FfiConverterInt64.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                caller: FfiConverterString.read(from: &buf), 
+                paths: FfiConverterSequenceString.read(from: &buf), 
+                totalBytes: FfiConverterUInt64.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                note: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DeleteRequest, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterString.write(value.caller, into: &buf)
+        FfiConverterSequenceString.write(value.paths, into: &buf)
+        FfiConverterUInt64.write(value.totalBytes, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterOptionString.write(value.note, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeleteRequest_lift(_ buf: RustBuffer) throws -> DeleteRequest {
+    return try FfiConverterTypeDeleteRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeleteRequest_lower(_ value: DeleteRequest) -> RustBuffer {
+    return FfiConverterTypeDeleteRequest.lower(value)
+}
+
+
 public struct Destination: Equatable, Hashable {
     public var id: String
     public var name: String
@@ -3191,6 +3845,88 @@ public func FfiConverterTypeDestinationSpace_lift(_ buf: RustBuffer) throws -> D
 #endif
 @Sendable public func FfiConverterTypeDestinationSpace_lower(_ value: DestinationSpace) -> RustBuffer {
     return FfiConverterTypeDestinationSpace.lower(value)
+}
+
+
+public struct DestinationStatus: Equatable, Hashable {
+    public var destination: Destination
+    /**
+     * Some(true/false) for folders and mounted SMB shares; None when not checked (S3, or an SMB
+     * share that is not mounted: checking would mean mounting it).
+     */
+    public var reachable: Bool?
+    /**
+     * Free bytes for reachable folders and mounted shares.
+     */
+    public var freeBytes: UInt64?
+    /**
+     * Newest verified copy on it (unix seconds).
+     */
+    public var lastBackupUnix: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(destination: Destination, 
+        /**
+         * Some(true/false) for folders and mounted SMB shares; None when not checked (S3, or an SMB
+         * share that is not mounted: checking would mean mounting it).
+         */reachable: Bool?, 
+        /**
+         * Free bytes for reachable folders and mounted shares.
+         */freeBytes: UInt64?, 
+        /**
+         * Newest verified copy on it (unix seconds).
+         */lastBackupUnix: Int64?) {
+        self.destination = destination
+        self.reachable = reachable
+        self.freeBytes = freeBytes
+        self.lastBackupUnix = lastBackupUnix
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DestinationStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDestinationStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DestinationStatus {
+        return
+            try DestinationStatus(
+                destination: FfiConverterTypeDestination.read(from: &buf), 
+                reachable: FfiConverterOptionBool.read(from: &buf), 
+                freeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                lastBackupUnix: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DestinationStatus, into buf: inout [UInt8]) {
+        FfiConverterTypeDestination.write(value.destination, into: &buf)
+        FfiConverterOptionBool.write(value.reachable, into: &buf)
+        FfiConverterOptionUInt64.write(value.freeBytes, into: &buf)
+        FfiConverterOptionInt64.write(value.lastBackupUnix, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDestinationStatus_lift(_ buf: RustBuffer) throws -> DestinationStatus {
+    return try FfiConverterTypeDestinationStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDestinationStatus_lower(_ value: DestinationStatus) -> RustBuffer {
+    return FfiConverterTypeDestinationStatus.lower(value)
 }
 
 
@@ -5502,6 +6238,128 @@ public func FfiConverterTypeVideoJobView_lift(_ buf: RustBuffer) throws -> Video
 }
 
 
+
+public enum BackupPhase: Equatable, Hashable {
+    
+    /**
+     * Listed at the start of a run (clip level).
+     */
+    case queued
+    /**
+     * Bytes read from the camera (clip level).
+     */
+    case reading
+    /**
+     * Bytes written to a destination.
+     */
+    case copying
+    /**
+     * Bytes read back from a destination.
+     */
+    case verifying
+    /**
+     * Verified (per destination), or every copy of the clip verified (clip level).
+     */
+    case done
+    /**
+     * Already backed up on every chosen reachable destination (clip level).
+     */
+    case skipped
+    /**
+     * See `message`.
+     */
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension BackupPhase: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBackupPhase: FfiConverterRustBuffer {
+    typealias SwiftType = BackupPhase
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BackupPhase {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .queued
+        
+        case 2: return .reading
+        
+        case 3: return .copying
+        
+        case 4: return .verifying
+        
+        case 5: return .done
+        
+        case 6: return .skipped
+        
+        case 7: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: BackupPhase, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .queued:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .reading:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .copying:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .verifying:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .done:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .skipped:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBackupPhase_lift(_ buf: RustBuffer) throws -> BackupPhase {
+    return try FfiConverterTypeBackupPhase.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBackupPhase_lower(_ value: BackupPhase) -> RustBuffer {
+    return FfiConverterTypeBackupPhase.lower(value)
+}
+
+
+
 public 
 enum CamError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -6461,6 +7319,30 @@ fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
+    typealias SwiftType = Int64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
     typealias SwiftType = Double?
 
@@ -6477,6 +7359,30 @@ fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterDouble.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
+    typealias SwiftType = Bool?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterBool.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterBool.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -6804,6 +7710,31 @@ fileprivate struct FfiConverterSequenceTypeCameraPreset: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeClipBackupStatus: FfiConverterRustBuffer {
+    typealias SwiftType = [ClipBackupStatus]
+
+    public static func write(_ value: [ClipBackupStatus], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeClipBackupStatus.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ClipBackupStatus] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ClipBackupStatus]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeClipBackupStatus.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeClipCopies: FfiConverterRustBuffer {
     typealias SwiftType = [ClipCopies]
 
@@ -6904,6 +7835,31 @@ fileprivate struct FfiConverterSequenceTypeCue: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDeleteRequest: FfiConverterRustBuffer {
+    typealias SwiftType = [DeleteRequest]
+
+    public static func write(_ value: [DeleteRequest], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDeleteRequest.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DeleteRequest] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DeleteRequest]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDeleteRequest.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeDestination: FfiConverterRustBuffer {
     typealias SwiftType = [Destination]
 
@@ -6946,6 +7902,31 @@ fileprivate struct FfiConverterSequenceTypeDestinationSpace: FfiConverterRustBuf
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDestinationSpace.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDestinationStatus: FfiConverterRustBuffer {
+    typealias SwiftType = [DestinationStatus]
+
+    public static func write(_ value: [DestinationStatus], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDestinationStatus.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DestinationStatus] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DestinationStatus]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDestinationStatus.read(from: &buf))
         }
         return seq
     }
@@ -7468,7 +8449,9 @@ public func decideApproval(id: Int64, approve: Bool)throws   {try rustCallWithEr
 }
 }
 /**
- * Requests waiting for Approve or Deny, oldest first. The app polls this every second.
+ * Requests waiting for Approve or Deny, oldest first. The app polls this every second, so this
+ * only reads: rows older than 10 minutes (the asking process died) are left out here and marked
+ * expired when the next request is inserted.
  */
 public func pendingApprovals()throws  -> [ApprovalRequest]  {
     return try  FfiConverterSequenceTypeApprovalRequest.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7580,10 +8563,51 @@ public func addSmbDestination(name: String, url: String, username: String, passw
     )
 })
 }
+/**
+ * Approves the request and deletes its clips that still have a verified copy.
+ */
+public func approveDeleteRequest(camera: Camera, id: Int64)throws  -> DeleteReport  {
+    return try  FfiConverterTypeDeleteReport_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_approve_delete_request(
+        FfiConverterTypeCamera_lower(camera),
+        FfiConverterInt64.lower(id),uniffiCallStatus
+    )
+})
+}
 public func backupPlan(camera: Camera, paths: [String]?)throws  -> BackupPlan  {
     return try  FfiConverterTypeBackupPlan_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
     uniffi_camhub_core_fn_func_backup_plan(
+        FfiConverterTypeCamera_lower(camera),
+        FfiConverterOptionSequenceString.lower(paths),uniffiCallStatus
+    )
+})
+}
+public func backupPlanTo(camera: Camera, paths: [String]?, destinationIds: [String]?)throws  -> BackupPlan  {
+    return try  FfiConverterTypeBackupPlan_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_backup_plan_to(
+        FfiConverterTypeCamera_lower(camera),
+        FfiConverterOptionSequenceString.lower(paths),
+        FfiConverterOptionSequenceString.lower(destinationIds),uniffiCallStatus
+    )
+})
+}
+/**
+ * True while a backup of the app's data folder is running (in this process).
+ */
+public func backupRunning() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_backup_running(uniffiCallStatus
+    )
+})
+}
+public func clipBackupStatus(camera: Camera, paths: [String]?)throws  -> [ClipBackupStatus]  {
+    return try  FfiConverterSequenceTypeClipBackupStatus.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_clip_backup_status(
         FfiConverterTypeCamera_lower(camera),
         FfiConverterOptionSequenceString.lower(paths),uniffiCallStatus
     )
@@ -7596,6 +8620,37 @@ public func clipCopies(paths: [String])throws  -> [ClipCopies]  {
         FfiConverterSequenceString.lower(paths),uniffiCallStatus
     )
 })
+}
+/**
+ * Paths of `clips` (as listed by the camera) that are safe to delete: a verified copy with the
+ * same size on every destination in `destination_ids`, or on at least one enabled destination
+ * when None.
+ */
+public func deletableClips(clips: [MediaItem], destinationIds: [String]?)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_deletable_clips(
+        FfiConverterSequenceTypeMediaItem.lower(clips),
+        FfiConverterOptionSequenceString.lower(destinationIds),uniffiCallStatus
+    )
+})
+}
+public func deleteClips(camera: Camera, paths: [String], requireVerified: Bool)throws  -> DeleteReport  {
+    return try  FfiConverterTypeDeleteReport_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_delete_clips(
+        FfiConverterTypeCamera_lower(camera),
+        FfiConverterSequenceString.lower(paths),
+        FfiConverterBool.lower(requireVerified),uniffiCallStatus
+    )
+})
+}
+public func denyDeleteRequest(id: Int64)throws   {try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_deny_delete_request(
+        FfiConverterInt64.lower(id),uniffiCallStatus
+    )
+}
 }
 public func hasVerifiedCopy(path: String)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -7612,10 +8667,27 @@ public func listDestinations()throws  -> [Destination]  {
     )
 })
 }
+public func listDestinationsWithSpace()throws  -> [DestinationStatus]  {
+    return try  FfiConverterSequenceTypeDestinationStatus.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_list_destinations_with_space(uniffiCallStatus
+    )
+})
+}
 public func localBackups()throws  -> [LocalBackup]  {
     return try  FfiConverterSequenceTypeLocalBackup.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
         uniffiCallStatus in
     uniffi_camhub_core_fn_func_local_backups(uniffiCallStatus
+    )
+})
+}
+/**
+ * Delete-from-camera requests made by agents that wait for the owner, oldest first.
+ */
+public func pendingDeleteRequests()throws  -> [DeleteRequest]  {
+    return try  FfiConverterSequenceTypeDeleteRequest.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_pending_delete_requests(uniffiCallStatus
     )
 })
 }
@@ -7642,6 +8714,17 @@ public func runBackupSelected(camera: Camera, paths: [String], sink: ProgressSin
         FfiConverterTypeCamera_lower(camera),
         FfiConverterSequenceString.lower(paths),
         FfiConverterTypeProgressSink_lower(sink),uniffiCallStatus
+    )
+})
+}
+public func runBackupTo(camera: Camera, paths: [String]?, destinationIds: [String]?, observer: BackupObserver)throws  -> BackupReport  {
+    return try  FfiConverterTypeBackupReport_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_run_backup_to(
+        FfiConverterTypeCamera_lower(camera),
+        FfiConverterOptionSequenceString.lower(paths),
+        FfiConverterOptionSequenceString.lower(destinationIds),
+        FfiConverterTypeBackupObserver_lower(observer),uniffiCallStatus
     )
 })
 }
@@ -8277,7 +9360,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_decide_approval() != 34632) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_pending_approvals() != 47386) {
+    if (uniffi_camhub_core_checksum_func_pending_approvals() != 2687) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_set_agent_link_settings() != 26778) {
@@ -8310,10 +9393,31 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_add_smb_destination() != 34581) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_camhub_core_checksum_func_approve_delete_request() != 36578) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_camhub_core_checksum_func_backup_plan() != 35988) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_camhub_core_checksum_func_backup_plan_to() != 64095) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_backup_running() != 49269) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_clip_backup_status() != 14876) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_camhub_core_checksum_func_clip_copies() != 2146) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_deletable_clips() != 10456) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_delete_clips() != 36884) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_deny_delete_request() != 62069) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_has_verified_copy() != 39421) {
@@ -8322,7 +9426,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_list_destinations() != 11143) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_camhub_core_checksum_func_list_destinations_with_space() != 32489) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_camhub_core_checksum_func_local_backups() != 38188) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_pending_delete_requests() != 46861) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_remove_destination() != 16200) {
@@ -8332,6 +9442,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_run_backup_selected() != 51131) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_run_backup_to() != 49293) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_set_destination_enabled() != 48097) {
@@ -8517,6 +9630,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_source_clips() != 6152) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_camhub_core_checksum_method_backupobserver_event() != 20169) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_method_backupobserver_is_cancelled() != 36334) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_method_backupobserver_is_paused() != 30753) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_camhub_core_checksum_method_camera_base_url() != 59273) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8659,6 +9781,7 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
 
+    uniffiCallbackInitBackupObserver()
     uniffiCallbackInitProgressSink()
     return InitializationResult.ok
 }()

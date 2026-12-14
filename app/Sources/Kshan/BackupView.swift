@@ -2,145 +2,720 @@ import SwiftUI
 import AppKit
 import CamHubCore
 
-/// Backup destinations and the Back up action.
-@MainActor
-final class BackupModel: ObservableObject {
-    @Published var destinations: [Destination] = []
-    @Published var testResults: [String: TestResult] = [:]
-    @Published var report: BackupReport?
-    @Published var running = false
-    @Published var progressLabel = ""
-    @Published var progress: Double = 0
-    @Published var error: String?
-    private var reporter: ProgressReporter?
+// MARK: - Run state shared by the whole app
 
-    func load() {
-        do { destinations = try listDestinations() } catch { self.error = friendlyError(error) }
+/// Receives backup events from the Rust worker threads and forwards them to the main thread.
+final class BackupRunObserver: BackupObserver, @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var paused = false
+    private let onEvent: @Sendable (BackupEvent) -> Void
+
+    init(onEvent: @escaping @Sendable (BackupEvent) -> Void) { self.onEvent = onEvent }
+
+    func event(e: BackupEvent) { onEvent(e) }
+    func isCancelled() -> Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    func isPaused() -> Bool { lock.lock(); defer { lock.unlock() }; return paused }
+    func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    func setPaused(_ p: Bool) { lock.lock(); paused = p; lock.unlock() }
+}
+
+/// Live progress of one destination during a run.
+struct DestinationProgress: Equatable {
+    var name: String
+    var clipName = ""
+    var phase: BackupPhase = .queued
+    var bytesDone: UInt64 = 0
+    var bytesTotal: UInt64 = 0
+    var bytesPerSec: UInt64 = 0
+    var copied = 0
+    var failed = 0
+}
+
+/// One line in the activity list.
+struct BackupActivity: Identifiable, Equatable {
+    let id = UUID()
+    let time = Date()
+    let text: String
+    let state: StatusState
+}
+
+/// The Backup page's state. App-wide, so a run keeps going (and stays visible) when you switch pages.
+@MainActor
+final class BackupCenter: ObservableObject {
+    static let shared = BackupCenter()
+
+    enum Filter: String, CaseIterable, Identifiable {
+        case notBackedUp = "Not backed up", all = "All", backedUp = "Backed up"
+        var id: String { rawValue }
     }
 
-    func test(_ d: Destination) async {
-        let id = d.id
+    // Destinations
+    @Published var destinations: [DestinationStatus] = []
+    @Published var chosen: Set<String> = []
+    @Published var testResults: [String: TestResult] = [:]
+    // Clips
+    @Published var status: [String: ClipBackupStatus] = [:]
+    @Published var statusLoaded = false
+    @Published var picked: Set<String> = []
+    @Published var filter: Filter = .notBackedUp
+    // Run
+    @Published var running = false
+    @Published var paused = false
+    @Published var startedAt: Date?
+    @Published var clipIndex: UInt32 = 0
+    @Published var clipCount: UInt32 = 0
+    @Published var currentClip = ""
+    @Published var perDestination: [String: DestinationProgress] = [:]
+    @Published var activity: [BackupActivity] = []
+    @Published var planMessage: String?
+    @Published var error: String?
+    // Finish
+    @Published var summary: BackupSummary?
+    // Agent requests
+    @Published var deleteRequests: [DeleteRequest] = []
+
+    private var observer: BackupRunObserver?
+    private var chosenInitialised = false
+
+    func loadDestinations() {
+        Task {
+            do {
+                let list = try await runCore(qos: .utility) { try listDestinationsWithSpace() }
+                destinations = list
+                let ids = Set(list.map { $0.destination.id })
+                if !chosenInitialised {
+                    chosen = Set(list.filter { $0.destination.enabled }.map { $0.destination.id })
+                    chosenInitialised = true
+                } else {
+                    chosen = chosen.intersection(ids)
+                }
+            } catch { self.error = friendlyError(error) }
+        }
+    }
+
+    func loadStatus(camera: Camera?) {
+        guard let camera else { status = [:]; statusLoaded = true; return }
+        Task {
+            if let list = try? await runCore(qos: .utility, { try clipBackupStatus(camera: camera, paths: nil) }) {
+                status = Dictionary(list.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+            }
+            statusLoaded = true
+        }
+    }
+
+    func loadRequests() {
+        Task { deleteRequests = (try? await runCore(qos: .utility) { try pendingDeleteRequests() }) ?? [] }
+    }
+
+    func refresh(camera: Camera?) {
+        loadDestinations(); loadStatus(camera: camera); loadRequests()
+    }
+
+    /// True when the clip has a verified copy on every chosen destination.
+    func isSafe(_ path: String) -> Bool {
+        guard let s = status[path] else { return false }
+        let verified = Set(s.verifiedDestinationIds)
+        return !chosen.isEmpty && chosen.isSubset(of: verified)
+    }
+
+    func copies(_ path: String) -> Set<String> { Set(status[path]?.verifiedDestinationIds ?? []) }
+
+    func visible(_ media: [MediaItem]) -> [MediaItem] {
+        switch filter {
+        case .all: return media
+        case .notBackedUp: return media.filter { !isSafe($0.path) }
+        case .backedUp: return media.filter { isSafe($0.path) }
+        }
+    }
+
+    func test(_ id: String) async {
         do { testResults[id] = try await runCore { try testDestination(id: id) } }
         catch { testResults[id] = TestResult(ok: false, message: friendlyError(error)) }
     }
 
-    func toggle(_ d: Destination, _ on: Bool) {
-        do { try setDestinationEnabled(id: d.id, enabled: on); load() } catch { self.error = friendlyError(error) }
+    func setEnabled(_ id: String, _ on: Bool) {
+        do { try setDestinationEnabled(id: id, enabled: on) } catch { self.error = friendlyError(error) }
+        loadDestinations()
     }
 
-    func remove(_ d: Destination) {
-        do { try removeDestination(id: d.id); load() } catch { self.error = friendlyError(error) }
+    func remove(_ id: String) {
+        do { try removeDestination(id: id) } catch { self.error = friendlyError(error) }
+        chosen.remove(id)
+        loadDestinations()
     }
 
-    func run(camera: Camera) async {
-        running = true; error = nil; report = nil; progress = 0
-        let r = ProgressReporter { label, done, total in
-            Task { @MainActor [weak self] in
-                self?.progressLabel = label
-                self?.progress = total > 0 ? Double(done) / Double(total) : 0
-            }
+    private func log(_ text: String, _ state: StatusState) {
+        activity.insert(BackupActivity(text: text, state: state), at: 0)
+        if activity.count > 60 { activity.removeLast(activity.count - 60) }
+    }
+
+    /// Backs up `paths` (nil = every clip that needs it) to the chosen destinations.
+    func start(camera: Camera, paths: [String]?, media: [MediaItem]) async {
+        guard !running else { return }
+        let dests = Array(chosen)
+        guard !dests.isEmpty else { error = "Pick at least one destination."; return }
+        error = nil; planMessage = nil; summary = nil
+        do {
+            let plan = try await runCore(qos: .utility) { try backupPlanTo(camera: camera, paths: paths, destinationIds: dests) }
+            guard plan.ok else { planMessage = plan.message; return }
+        } catch { self.error = friendlyError(error); return }
+
+        running = true; paused = false; startedAt = Date()
+        clipIndex = 0; clipCount = 0; currentClip = ""
+        perDestination = Dictionary(uniqueKeysWithValues: destinations
+            .filter { dests.contains($0.destination.id) }
+            .map { ($0.destination.id, DestinationProgress(name: $0.destination.name)) })
+        let names = destinations.filter { dests.contains($0.destination.id) }.map { $0.destination.name }
+        log("Started: \(paths.map { "\($0.count) clips" } ?? "all new clips") to \(names.joined(separator: ", "))", .running)
+
+        let obs = BackupRunObserver { e in Task { @MainActor in BackupCenter.shared.handle(e) } }
+        observer = obs
+        let result: Result<BackupReport, Error>
+        do { result = .success(try await runCore(qos: .utility) { try runBackupTo(camera: camera, paths: paths, destinationIds: dests, observer: obs) }) }
+        catch { result = .failure(error) }
+        observer = nil
+        running = false; paused = false
+
+        switch result {
+        case .failure(let e):
+            self.error = friendlyError(e)
+            log("Stopped: \(friendlyError(e))", .error)
+        case .success(let report):
+            log("Finished: copied \(report.copied), already safe \(report.skipped), failed \(report.failed)\(report.cancelled ? " (stopped)" : "")",
+                report.failed > 0 ? .warn : .ok)
+            // Fresh status, then offer to free camera space.
+            let fresh = (try? await runCore(qos: .utility) { try clipBackupStatus(camera: camera, paths: nil) }) ?? []
+            status = Dictionary(fresh.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+            let scope = paths.map { Set($0) }
+            let candidates = media.filter { scope?.contains($0.path) ?? true }
+            let deletable = (try? await runCore(qos: .utility) { try deletableClips(clips: candidates, destinationIds: dests) }) ?? []
+            summary = BackupSummary(report: report, destinationNames: names, deletable: deletable,
+                                    bytes: media.filter { deletable.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes })
         }
-        reporter = r
-        do { report = try await runCore { try runBackup(camera: camera, sink: r) } }
-        catch { self.error = friendlyError(error) }
-        running = false
-        reporter = nil
-        BackupBadgeCache.shared.invalidate()
+        BackupStatusStore.shared.invalidate()
     }
 
-    func cancel() { reporter?.cancel() }
+    func handle(_ e: BackupEvent) {
+        guard running else { return }
+        clipIndex = e.clipIndex; clipCount = e.clipCount
+        if !e.clipName.isEmpty { currentClip = e.clipName }
+        guard let id = e.destinationId, var p = perDestination[id] else {
+            if e.phase == .failed { log("\(e.clipName): \(e.message ?? "failed")", .error) }
+            return
+        }
+        p.clipName = e.clipName; p.phase = e.phase
+        p.bytesDone = e.bytesDone; p.bytesTotal = e.bytesTotal
+        if e.bytesPerSec > 0 { p.bytesPerSec = e.bytesPerSec }
+        switch e.phase {
+        case .done: p.copied += 1; log("\(e.clipName) safe on \(p.name)", .ok)
+        case .failed: p.failed += 1; log("\(e.clipName) on \(p.name): \(e.message ?? "failed")", .error)
+        default: break
+        }
+        perDestination[id] = p
+    }
+
+    func togglePause() {
+        paused.toggle()
+        observer?.setPaused(paused)
+        log(paused ? "Paused" : "Resumed", .info)
+    }
+
+    func cancel() { observer?.cancel(); log("Stopping…", .warn) }
+
+    func deleteFromCamera(camera: Camera, paths: [String]) async -> DeleteReport? {
+        do {
+            let r = try await runCore(qos: .utility) { try deleteClips(camera: camera, paths: paths, requireVerified: true) }
+            log("Deleted \(r.deleted.count) clips from the camera" + (r.skipped.isEmpty ? "" : ", kept \(r.skipped.count) without a verified copy"), .ok)
+            return r
+        } catch { self.error = friendlyError(error); return nil }
+    }
+
+    func approve(_ req: DeleteRequest, camera: Camera) async {
+        do {
+            let r = try await runCore(qos: .utility) { try approveDeleteRequest(camera: camera, id: req.id) }
+            log("Agent request approved: deleted \(r.deleted.count) clips", .ok)
+        } catch { self.error = friendlyError(error) }
+        loadRequests()
+    }
+
+    func deny(_ req: DeleteRequest) {
+        do { try denyDeleteRequest(id: req.id); log("Agent delete request declined", .info) } catch { self.error = friendlyError(error) }
+        loadRequests()
+    }
 }
+
+struct BackupSummary: Identifiable {
+    let id = UUID()
+    let report: BackupReport
+    let destinationNames: [String]
+    let deletable: [String]
+    let bytes: UInt64
+}
+
+// MARK: - Page
 
 struct BackupView: View {
     @EnvironmentObject var app: AppModel
-    @StateObject private var model = BackupModel()
+    @ObservedObject private var center = BackupCenter.shared
     @State private var adding: AddKind?
+    @State private var lastPicked: String?
+    @State private var autoOn = false
 
     enum AddKind: String, Identifiable { case folder, smb, s3; var id: String { rawValue } }
 
     var body: some View {
-        Form {
-            Section("Destinations") {
-                if model.destinations.isEmpty {
-                    Text("No backup destination yet. Add a folder or external drive, a network drive (NAS) or cloud storage (S3).")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(model.destinations, id: \.id) { d in
-                    HStack(alignment: .top) {
-                        Toggle("", isOn: Binding(get: { d.enabled }, set: { model.toggle(d, $0) })).labelsHidden()
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(d.name).bold()
-                            Text(describe(d.kind)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                            if let r = model.testResults[d.id] {
-                                Label(r.message, systemImage: r.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                                    .font(.caption).foregroundStyle(r.ok ? .green : .red)
-                            }
-                        }
-                        Spacer()
-                        Button("Test") { Task { await model.test(d) } }
-                            .help("Checks that Kshan can reach this destination")
-                        Button(role: .destructive) { model.remove(d) } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
-                            .help("Remove this destination from Kshan (the files already there stay)")
-                    }
-                }
-                HStack {
-                    Button("Add folder or drive…") { adding = .folder }
-                    Button("Add network drive (NAS)…") { adding = .smb }
-                    HelpTip(term: .nas)
-                    Button("Add cloud storage (S3)…") { adding = .s3 }
-                    HelpTip(term: .s3)
-                }
-            }
-            Section("Automatic") {
-                Toggle("Back up new clips when the camera is plugged in", isOn: Binding(
-                    get: { autoBackupEnabled() },
-                    set: { try? setAutoBackupEnabled(enabled: $0); model.objectWillChange.send() }))
-                Text("Runs once each time you connect the camera. It first checks there is enough space, then copies to every destination that is switched on.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section("Back up") {
-                HStack {
-                    if model.running {
-                        ProgressView(model.progressLabel, value: model.progress).frame(maxWidth: 400)
-                        Button("Stop") { model.cancel() }
-                    } else {
-                        Button {
-                            if let cam = app.camera { Task { await model.run(camera: cam) } }
-                        } label: { Label("Back up new clips", systemImage: "externaldrive.badge.plus") }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(app.camera == nil || !model.destinations.contains(where: { $0.enabled }))
-                    }
-                    Spacer()
-                }
-                if app.camera == nil { Text("Connect the camera to back up.").foregroundStyle(.secondary) }
-                if let r = model.report {
-                    Text("Copied \(r.copied), already backed up \(r.skipped), failed \(r.failed)\(r.cancelled ? " (stopped)" : "")")
-                    ForEach(r.pendingByDestination, id: \.destinationId) { p in
-                        if p.count > 0 {
-                            Label("\(p.destinationName): \(p.count) clips still to copy\(p.reachable ? "" : " (cannot reach it right now)")",
-                                  systemImage: "clock.badge.exclamationmark").foregroundStyle(.orange)
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.s4) {
+                ForEach(center.deleteRequests, id: \.id) { req in
+                    Banner("An agent (\(req.caller)) asks to delete \(req.paths.count) backed-up clips (\(req.totalBytes.gigabytes)) from the camera.", state: .warn) {
+                        HStack {
+                            Button("Decline") { center.deny(req) }
+                            Button("Delete \(req.paths.count) clips", role: .destructive) {
+                                if let cam = app.camera { Task { await center.approve(req, camera: cam); await app.loadMedia() } }
+                            }.disabled(app.camera == nil)
                         }
                     }
-                    ForEach(r.errors, id: \.self) { Text($0).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                 }
-                if let e = model.error { Text(e).foregroundStyle(.red).textSelection(.enabled) }
+                destinationsSection
+                if center.running || !center.perDestination.isEmpty { runSection }
+                clipsSection
+                automaticSection
+                if !center.activity.isEmpty { activitySection }
+            }
+            .padding(DS.s5)
+            .padding(.bottom, 80)
+        }
+        .pageBackground()
+        .overlay(alignment: .bottom) { actionBar }
+        .onAppear {
+            center.refresh(camera: app.camera)
+            Task { autoOn = (try? await runCore { autoBackupEnabled() }) ?? false }
+        }
+        .onChange(of: app.media.count) { _, _ in center.loadStatus(camera: app.camera) }
+        .sheet(item: $adding) { kind in AddDestinationSheet(kind: kind) { center.loadDestinations() } }
+        .sheet(item: $center.summary) { s in BackupSummarySheet(summary: s).environmentObject(app) }
+    }
+
+    // MARK: Destinations
+
+    private var destinationsSection: some View {
+        VStack(alignment: .leading, spacing: DS.s2) {
+            SectionTitle("Where to copy", systemImage: "externaldrive.connected.to.line.below")
+            Text("Tick every place this backup should go. Kshan copies each clip straight from the camera to all of them at once, then reads every copy back to check it.")
+                .font(DS.meta).foregroundStyle(DS.textMuted)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: DS.s3)], spacing: DS.s3) {
+                ForEach(center.destinations, id: \.destination.id) { d in destinationCard(d) }
+                addCard
             }
         }
-        .formStyle(.grouped)
-        .textFieldStyle(.roundedBorder)
-        .onAppear { model.load() }
-        .sheet(item: $adding) { kind in
-            AddDestinationSheet(kind: kind) { model.load() }
+    }
+
+    private func destinationCard(_ s: DestinationStatus) -> some View {
+        let d = s.destination
+        let on = center.chosen.contains(d.id)
+        return Card(hoverLift: true) {
+            HStack(alignment: .top) {
+                Image(systemName: icon(d.kind)).font(.title2).foregroundStyle(on ? DS.accent : DS.textFaint).frame(width: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(d.name).font(DS.cardTitle)
+                    Text(describe(d.kind)).font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(1).truncationMode(.middle)
+                        .help(describe(d.kind))
+                    HStack(spacing: 4) {
+                        switch s.reachable {
+                        case .some(true): StatusChip("Online", state: .ok)
+                        case .some(false): StatusChip("Not reachable", state: .error)
+                        case .none: StatusChip("Checked when used", state: .neutral)
+                        }
+                        if let f = s.freeBytes { StatusChip("\(f.gigabytes) free", state: f < 20_000_000_000 ? .warn : .neutral) }
+                    }
+                    if let t = s.lastBackupUnix {
+                        Text("Last copy " + Date(timeIntervalSince1970: TimeInterval(t)).formatted(.relative(presentation: .named)))
+                            .font(DS.meta).foregroundStyle(DS.textFaint)
+                    }
+                    if let r = center.testResults[d.id] {
+                        StatusChip(r.message, state: r.ok ? .ok : .error)
+                    }
+                }
+                Spacer(minLength: 0)
+                Toggle("", isOn: Binding(get: { on }, set: { v in if v { center.chosen.insert(d.id) } else { center.chosen.remove(d.id) } }))
+                    .toggleStyle(.switch).labelsHidden().disabled(center.running)
+                    .help("Copy to this destination in this backup")
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusCard).stroke(on ? DS.accent : .clear, lineWidth: 1.5))
+        .contextMenu {
+            Button("Test connection") { Task { await center.test(d.id) } }
+            Button(d.enabled ? "Leave out of automatic backups" : "Use in automatic backups") { center.setEnabled(d.id, !d.enabled) }
+            if case .folder(let path) = d.kind {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            }
+            Divider()
+            Button("Remove from Kshan (files stay)", role: .destructive) { center.remove(d.id) }
+        }
+    }
+
+    private var addCard: some View {
+        Card(hoverLift: true) {
+            VStack(alignment: .leading, spacing: DS.s2) {
+                Label("Add a destination", systemImage: "plus.circle").font(DS.cardTitle)
+                HStack(spacing: DS.s2) {
+                    Button("Folder or drive") { adding = .folder }
+                    Button("Network drive") { adding = .smb }
+                    HelpTip(term: .nas)
+                    Button("Cloud (S3)") { adding = .s3 }
+                    HelpTip(term: .s3)
+                }
+                .controlSize(.small)
+            }
+        }
+    }
+
+    // MARK: Run
+
+    private var runSection: some View {
+        Card(center.running ? (center.paused ? "Paused" : "Backing up") : "Last backup", systemImage: "arrow.triangle.2.circlepath", hoverLift: false) {
+            if center.running {
+                HStack {
+                    Text(center.clipCount > 0 ? "Clip \(min(center.clipIndex + 1, center.clipCount)) of \(center.clipCount) · \(center.currentClip)" : "Getting ready…")
+                        .font(DS.body).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button(center.paused ? "Resume" : "Pause") { center.togglePause() }
+                    Button("Stop", role: .destructive) { center.cancel() }
+                }
+                if center.clipCount > 0 {
+                    ProgressView(value: Double(center.clipIndex), total: Double(max(center.clipCount, 1))).tint(DS.accent)
+                }
+            }
+            ForEach(center.perDestination.keys.sorted(), id: \.self) { id in
+                if let p = center.perDestination[id] { destinationProgressRow(p) }
+            }
+        }
+    }
+
+    private func destinationProgressRow(_ p: DestinationProgress) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: DS.s2) {
+                Text(p.name).font(DS.cardTitle)
+                StatusChip(phaseText(p.phase), state: phaseState(p.phase))
+                Spacer()
+                Text("\(p.copied) safe" + (p.failed > 0 ? " · \(p.failed) failed" : "")).font(DS.meta.monospacedDigit()).foregroundStyle(DS.textMuted)
+            }
+            if center.running, p.bytesTotal > 0 {
+                ProgressView(value: Double(min(p.bytesDone, p.bytesTotal)), total: Double(p.bytesTotal)).tint(DS.accent)
+                HStack {
+                    Text(p.clipName).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text(rateText(p)).monospacedDigit()
+                }
+                .font(DS.meta).foregroundStyle(DS.textFaint)
+            }
+        }
+    }
+
+    // MARK: Clips
+
+    private var clipsSection: some View {
+        let shown = center.visible(app.media)
+        return VStack(alignment: .leading, spacing: DS.s2) {
+            HStack {
+                SectionTitle("Clips on the camera", systemImage: "film.stack")
+                Spacer()
+                Picker("", selection: $center.filter) {
+                    ForEach(BackupCenter.Filter.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 320)
+                Button(allPicked(shown) ? "Select none" : "Select all") {
+                    if allPicked(shown) { center.picked.subtract(shown.map(\.path)) } else { center.picked.formUnion(shown.map(\.path)) }
+                }
+                .disabled(shown.isEmpty || center.running)
+                .keyboardShortcut("a", modifiers: .command)
+            }
+            if !app.isConnected {
+                EmptyState(icon: "cable.connector", title: "Connect the camera",
+                           message: "Plug the GoPro in with a USB cable and turn it on. Its clips appear here with their backup status.")
+                    .frame(height: 220)
+            } else if shown.isEmpty {
+                EmptyState(icon: "checkmark.seal", title: center.filter == .notBackedUp ? "Everything is backed up" : "No clips here",
+                           message: center.filter == .notBackedUp ? "Every clip on the camera has a verified copy on the destinations you picked." : nil)
+                    .frame(height: 220)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(shown, id: \.path) { item in
+                        clipRow(item, shown: shown)
+                        Divider().opacity(0.5)
+                    }
+                }
+                .background(DS.surface, in: RoundedRectangle(cornerRadius: DS.radiusCard))
+                .overlay(RoundedRectangle(cornerRadius: DS.radiusCard).stroke(DS.border))
+            }
+        }
+    }
+
+    private func clipRow(_ item: MediaItem, shown: [MediaItem]) -> some View {
+        let picked = center.picked.contains(item.path)
+        let copies = center.copies(item.path)
+        return HStack(spacing: DS.s3) {
+            Image(systemName: picked ? "checkmark.square.fill" : "square")
+                .font(.title3).foregroundStyle(picked ? DS.accent : DS.textFaint)
+            ClipThumb(item: item).frame(width: 72, height: 40).clipShape(RoundedRectangle(cornerRadius: 4))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name).font(DS.body.monospaced())
+                Text(Date(timeIntervalSince1970: TimeInterval(item.createdUnix)).formatted(date: .abbreviated, time: .shortened)
+                     + " · " + item.sizeBytes.gigabytes)
+                    .font(DS.meta).foregroundStyle(DS.textMuted)
+            }
+            Spacer()
+            HStack(spacing: 4) {
+                ForEach(center.destinations.filter { center.chosen.contains($0.destination.id) }, id: \.destination.id) { d in
+                    let has = copies.contains(d.destination.id)
+                    StatusChip(d.destination.name, state: has ? .ok : .neutral, icon: has ? "checkmark.seal.fill" : "circle.dashed")
+                        .help(has ? "A verified copy is on \(d.destination.name)" : "Not on \(d.destination.name) yet")
+                }
+            }
+        }
+        .padding(.horizontal, DS.s3).padding(.vertical, DS.s2)
+        .background(picked ? DS.accentSoft : .clear)
+        .contentShape(Rectangle())
+        .onTapGesture { togglePick(item, in: shown) }
+        .contextMenu {
+            Button("Back up this clip") { startBackup([item.path]) }.disabled(center.running || center.chosen.isEmpty)
+        }
+    }
+
+    private func togglePick(_ item: MediaItem, in shown: [MediaItem]) {
+        guard !center.running else { return }
+        if NSEvent.modifierFlags.contains(.shift), let last = lastPicked,
+           let a = shown.firstIndex(where: { $0.path == last }), let b = shown.firstIndex(where: { $0.path == item.path }) {
+            center.picked.formUnion(shown[min(a, b)...max(a, b)].map(\.path))
+        } else if center.picked.contains(item.path) {
+            center.picked.remove(item.path)
+        } else {
+            center.picked.insert(item.path)
+        }
+        lastPicked = item.path
+    }
+
+    private func allPicked(_ shown: [MediaItem]) -> Bool { !shown.isEmpty && shown.allSatisfy { center.picked.contains($0.path) } }
+
+    // MARK: Automatic, activity
+
+    private var automaticSection: some View {
+        Card("Automatic", systemImage: "bolt.badge.clock", hoverLift: false) {
+            Toggle("Back up new clips when the camera is plugged in", isOn: Binding(
+                get: { autoOn },
+                set: { v in autoOn = v; Task { try? await runCore { try setAutoBackupEnabled(enabled: v) } } }))
+            Text("Runs once each time you connect the camera, to every destination switched on for automatic backups (right-click a destination to change). It checks there is enough space first.")
+                .font(DS.meta).foregroundStyle(DS.textMuted)
+            if let s = app.autoBackupStatus { StatusChip(s, state: app.autoBackupRunning ? .running : .info) }
+        }
+    }
+
+    private var activitySection: some View {
+        Card("Activity", systemImage: "list.bullet.rectangle", hoverLift: false) {
+            Text("What you and your agents did on this page.").font(DS.meta).foregroundStyle(DS.textMuted)
+            ForEach(center.activity.prefix(12)) { a in
+                HStack(spacing: DS.s2) {
+                    Image(systemName: a.state.icon).foregroundStyle(a.state.color).font(DS.meta)
+                    Text(a.text).font(DS.meta).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text(a.time.formatted(date: .omitted, time: .shortened)).font(DS.meta).foregroundStyle(DS.textFaint)
+                }
+            }
+        }
+    }
+
+    // MARK: Action bar
+
+    @ViewBuilder private var actionBar: some View {
+        if app.isConnected && !center.running {
+            let paths = center.picked.isEmpty ? nil : Array(center.picked)
+            let items = app.media.filter { paths == nil ? !center.isSafe($0.path) : center.picked.contains($0.path) }
+            let bytes = items.reduce(UInt64(0)) { $0 + $1.sizeBytes }
+            let names = center.destinations.filter { center.chosen.contains($0.destination.id) }.map { $0.destination.name }
+            ActionBar {
+                if let m = center.planMessage ?? center.error {
+                    Text(m).font(DS.meta).foregroundStyle(DS.bad).lineLimit(2).frame(maxWidth: 320)
+                }
+                Text(names.isEmpty ? "Pick a destination above" :
+                        "\(items.count) clips · \(bytes.gigabytes) → \(names.joined(separator: ", "))")
+                    .font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(1)
+                if !center.picked.isEmpty {
+                    Button("Clear") { center.picked = [] }
+                }
+                Button {
+                    startBackup(paths)
+                } label: {
+                    Label(center.picked.isEmpty ? "Back up all new clips" : "Back up \(center.picked.count) selected", systemImage: "externaldrive.badge.plus")
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut("b", modifiers: .command)
+                .disabled(names.isEmpty || items.isEmpty)
+            }
+        }
+    }
+
+    private func startBackup(_ paths: [String]?) {
+        guard let cam = app.camera else { return }
+        let media = app.media
+        Task {
+            await center.start(camera: cam, paths: paths, media: media)
+            center.picked = []
+            app.loadBackups()
+        }
+    }
+
+    // MARK: Helpers
+
+    private func icon(_ k: DestinationKind) -> String {
+        switch k {
+        case .folder: return "externaldrive"
+        case .smb: return "server.rack"
+        case .s3: return "cloud"
         }
     }
 
     private func describe(_ k: DestinationKind) -> String {
         switch k {
-        case .folder(let path): return "Folder · \(path)"
-        case .smb(let url, let user): return "Network drive (NAS) · \(url) · \(user)"
-        case .s3(let endpoint, let bucket, _, let prefix, _): return "Cloud storage (S3) · \(endpoint) · \(bucket)/\(prefix)"
+        case .folder(let path): return path
+        case .smb(let url, let user): return "\(url) · \(user)"
+        case .s3(let endpoint, let bucket, _, let prefix, _): return "\(endpoint) · \(bucket)/\(prefix)"
         }
+    }
+
+    private func phaseText(_ p: BackupPhase) -> String {
+        switch p {
+        case .queued: return "Waiting"
+        case .reading: return "Reading"
+        case .copying: return "Copying"
+        case .verifying: return "Checking copy"
+        case .done: return "Safe"
+        case .skipped: return "Already safe"
+        case .failed: return "Failed"
+        }
+    }
+
+    private func phaseState(_ p: BackupPhase) -> StatusState {
+        switch p {
+        case .done, .skipped: return .ok
+        case .failed: return .error
+        case .queued: return .neutral
+        default: return .running
+        }
+    }
+
+    private func rateText(_ p: DestinationProgress) -> String {
+        var s = "\(p.bytesDone.megabytes) of \(p.bytesTotal.megabytes)"
+        if p.bytesPerSec > 0 {
+            s += String(format: " · %.0f MB/s", Double(p.bytesPerSec) / 1_000_000)
+            let left = Double(p.bytesTotal - min(p.bytesDone, p.bytesTotal)) / Double(p.bytesPerSec)
+            s += left < 60 ? String(format: " · %.0f s left", left) : String(format: " · %.0f min left", left / 60)
+        }
+        return s
+    }
+}
+
+/// Small camera thumbnail, cached and rate-limited like the Library's.
+struct ClipThumb: View {
+    @EnvironmentObject var app: AppModel
+    let item: MediaItem
+    @State private var image: NSImage?
+
+    var body: some View {
+        ZStack {
+            DS.sunken
+            if let image { Image(nsImage: image).resizable().scaledToFill() }
+            else { Image(systemName: "film").foregroundStyle(DS.textFaint) }
+        }
+        .task(id: item.path) {
+            let key = "cam:" + item.path
+            if let hit = Thumbnails.cached(key) { image = hit; return }
+            guard let cam = app.camera else { return }
+            let path = item.path
+            image = await Thumbnails.load(key: key, limiter: Thumbnails.cameraLimiter) { try cam.thumbnail(path: path) }
+        }
+    }
+}
+
+// MARK: - Finished popup
+
+struct BackupSummarySheet: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let summary: BackupSummary
+    @State private var chosen: Set<String> = []
+    @State private var deleting = false
+    @State private var confirm = false
+    @State private var result: String?
+
+    var body: some View {
+        let r = summary.report
+        VStack(alignment: .leading, spacing: DS.s4) {
+            HStack(spacing: DS.s3) {
+                Image(systemName: r.failed == 0 && !r.cancelled ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 34)).foregroundStyle(r.failed == 0 && !r.cancelled ? DS.good : DS.warn)
+                VStack(alignment: .leading) {
+                    Text(r.cancelled ? "Backup stopped" : (r.failed == 0 ? "Backup complete" : "Backup finished with problems"))
+                        .font(DS.pageTitle)
+                    Text("To " + summary.destinationNames.joined(separator: ", ")).foregroundStyle(DS.textMuted)
+                }
+            }
+            HStack(spacing: DS.s3) {
+                MetricTile(title: "Copied and checked", value: "\(r.copied)", state: .ok)
+                MetricTile(title: "Already safe", value: "\(r.skipped)")
+                MetricTile(title: "Failed", value: "\(r.failed)", state: r.failed > 0 ? .error : .neutral)
+            }
+            if !r.errors.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading) {
+                        ForEach(r.errors, id: \.self) { Text($0).font(DS.meta).foregroundStyle(DS.bad).textSelection(.enabled) }
+                    }
+                }.frame(maxHeight: 90)
+            }
+
+            if !summary.deletable.isEmpty && result == nil {
+                Divider()
+                Text("Free up space on the camera").font(DS.sectionTitle)
+                Text("These clips now have a checked copy on every destination you picked. Deleting them from the camera's memory card is safe.")
+                    .font(DS.meta).foregroundStyle(DS.textMuted)
+                List(summary.deletable, id: \.self) { p in
+                    Toggle(isOn: Binding(get: { chosen.contains(p) }, set: { v in if v { chosen.insert(p) } else { chosen.remove(p) } })) {
+                        Text((p as NSString).lastPathComponent).font(DS.body.monospaced())
+                    }
+                }
+                .frame(minHeight: 120, maxHeight: 220)
+            }
+            if let result { Banner(result, state: .ok) }
+
+            HStack {
+                Spacer()
+                Button(result == nil && !summary.deletable.isEmpty ? "Keep on camera" : "Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                if !summary.deletable.isEmpty && result == nil {
+                    Button("Delete \(chosen.count) from camera…", role: .destructive) { confirm = true }
+                        .buttonStyle(.borderedProminent).tint(DS.bad)
+                        .disabled(chosen.isEmpty || deleting || app.camera == nil)
+                }
+            }
+        }
+        .padding(DS.s5)
+        .frame(width: 560)
+        .onAppear { chosen = Set(summary.deletable) }
+        .confirmationDialog("Delete \(chosen.count) clips from the camera?", isPresented: $confirm) {
+            Button("Delete \(chosen.count) clips", role: .destructive) { Task { await delete() } }
+        } message: {
+            Text("Each one has a checked copy in your backup. The files on the camera's memory card are deleted for good.")
+        }
+    }
+
+    private func delete() async {
+        guard let cam = app.camera else { return }
+        deleting = true
+        if let r = await BackupCenter.shared.deleteFromCamera(camera: cam, paths: Array(chosen)) {
+            result = "Deleted \(r.deleted.count) clips from the camera." + (r.errors.isEmpty ? "" : " " + r.errors.joined(separator: "; "))
+        }
+        deleting = false
+        await app.loadMedia()
     }
 }
 
