@@ -21,7 +21,12 @@
 //!   Byte progress is throttled to about 5 events a second per clip and destination.
 //! - Older wrappers kept for the app: `run_backup(camera, sink)`, `run_backup_selected(camera,
 //!   paths, sink)`, `backup_plan(camera, paths)` (all enabled destinations, `ProgressSink` labels
-//!   "Reading <clip>", "Copying <clip> to <dest>", "Verifying <clip> on <dest>", "Backing up clips").
+//!   "Reading <clip>", "Copying <clip> to <dest>", "Verifying <clip> on <dest>", "Backing up clips";
+//!   when an interrupted copy is picked up: "Checking the part already copied of <clip>",
+//!   "Resuming at <size> of <clip>").
+//! - Folder/SMB copies interrupted by a quit, crash or pulled cable leave "<clip>.part" plus a
+//!   sidecar ".<clip>.part.kshan"; the next run resumes them (HTTP Range from the camera) and
+//!   removes leftovers it cannot use (`BackupReport.resumed_bytes`, `freed_bytes`).
 //!
 //! Copies and deleting from the camera:
 //! - `clip_copies(paths) -> [ClipCopies]`, `has_verified_copy(path) -> bool`
@@ -120,6 +125,10 @@ pub struct BackupReport {
     pub errors: Vec<String>,
     /// True when the sink asked to stop; no partial file is left under a final name.
     pub cancelled: bool,
+    /// Bytes of interrupted copies picked up where they stopped instead of read again.
+    pub resumed_bytes: u64,
+    /// Bytes of leftover half-copies (".part" files) removed from folder destinations.
+    pub freed_bytes: u64,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -146,6 +155,12 @@ pub trait BackupSource: Send + Sync {
     fn list(&self) -> Result<Vec<MediaItem>>;
     /// Opens the clip at `path` as a byte stream (read once per backup, from one thread).
     fn open(&self, path: &str) -> Result<Box<dyn Read + Send>>;
+    /// Opens the clip from byte `offset` (used to resume an interrupted copy). Returns the stream
+    /// and the offset it really starts at: 0 when the source cannot skip ahead (the default).
+    fn open_at(&self, path: &str, offset: u64) -> Result<(Box<dyn Read + Send>, u64)> {
+        let _ = offset;
+        Ok((self.open(path)?, 0))
+    }
     /// Deletes the clip from the source.
     fn delete(&self, path: &str) -> Result<()>;
 }
@@ -156,6 +171,10 @@ impl BackupSource for Camera {
     }
     fn open(&self, path: &str) -> Result<Box<dyn Read + Send>> {
         Ok(Box::new(self.open_file(path)?.0))
+    }
+    fn open_at(&self, path: &str, offset: u64) -> Result<(Box<dyn Read + Send>, u64)> {
+        let (r, at) = self.open_file_at(path, offset)?;
+        Ok((Box::new(r), at))
     }
     fn delete(&self, path: &str) -> Result<()> {
         Camera::delete(self, path.to_string())
@@ -215,7 +234,14 @@ impl BackupObserver for SinkObserver {
     fn event(&self, e: BackupEvent) {
         let dest = e.destination_name.clone().unwrap_or_default();
         match e.phase {
-            BackupPhase::Reading => self.0.progress(format!("Reading {}", e.clip_name), e.bytes_done, e.bytes_total),
+            BackupPhase::Reading => {
+                // "Checking the part already copied" / "Resuming at 1.7 GB" when picking up a copy.
+                let label = match &e.message {
+                    Some(m) => format!("{m} of {}", e.clip_name),
+                    None => format!("Reading {}", e.clip_name),
+                };
+                self.0.progress(label, e.bytes_done, e.bytes_total)
+            }
             BackupPhase::Copying => {
                 self.0.progress(format!("Copying {} to {dest}", e.clip_name), e.bytes_done, e.bytes_total)
             }

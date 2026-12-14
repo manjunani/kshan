@@ -12,6 +12,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the ones you start and automatic ones (the separate automatic-backup setting is gone).
 - Picked clips are shared between Library and the Backup page.
 
+### Fixed
+- An interrupted backup to a folder or network drive (app quit or crashed, cable pulled) no longer
+  starts the clip again from the beginning: the next backup checks the part already copied and
+  continues from there. Leftover half-copies (".part" files) are removed once their clip is safely
+  backed up, or after a day when they belong to no clip on the camera.
+
 ## [0.1.6] - 2026-12-14
 
 ### Added

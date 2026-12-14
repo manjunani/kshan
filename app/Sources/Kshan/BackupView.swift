@@ -792,6 +792,12 @@ struct BackupSummarySheet: View {
                 MetricTile(title: "Already safe", value: "\(r.skipped)")
                 MetricTile(title: "Failed", value: "\(r.failed)", state: r.failed > 0 ? .error : .neutral)
             }
+            if r.resumedBytes > 0 || r.freedBytes > 0 {
+                let size = { (n: UInt64) in ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
+                let parts = (r.resumedBytes > 0 ? ["Picked up \(size(r.resumedBytes)) where it stopped"] : [])
+                    + (r.freedBytes > 0 ? ["cleaned up \(size(r.freedBytes)) of leftovers"] : [])
+                Text(parts.joined(separator: " · ")).font(DS.meta).foregroundStyle(DS.textMuted)
+            }
             if !r.errors.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading) {

@@ -2831,6 +2831,14 @@ public struct BackupReport: Equatable, Hashable {
      * True when the sink asked to stop; no partial file is left under a final name.
      */
     public var cancelled: Bool
+    /**
+     * Bytes of interrupted copies picked up where they stopped instead of read again.
+     */
+    public var resumedBytes: UInt64
+    /**
+     * Bytes of leftover half-copies (".part" files) removed from folder destinations.
+     */
+    public var freedBytes: UInt64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2849,13 +2857,21 @@ public struct BackupReport: Equatable, Hashable {
          */pendingByDestination: [PendingCount], errors: [String], 
         /**
          * True when the sink asked to stop; no partial file is left under a final name.
-         */cancelled: Bool) {
+         */cancelled: Bool, 
+        /**
+         * Bytes of interrupted copies picked up where they stopped instead of read again.
+         */resumedBytes: UInt64, 
+        /**
+         * Bytes of leftover half-copies (".part" files) removed from folder destinations.
+         */freedBytes: UInt64) {
         self.copied = copied
         self.skipped = skipped
         self.failed = failed
         self.pendingByDestination = pendingByDestination
         self.errors = errors
         self.cancelled = cancelled
+        self.resumedBytes = resumedBytes
+        self.freedBytes = freedBytes
     }
 
     
@@ -2879,7 +2895,9 @@ public struct FfiConverterTypeBackupReport: FfiConverterRustBuffer {
                 failed: FfiConverterUInt32.read(from: &buf), 
                 pendingByDestination: FfiConverterSequenceTypePendingCount.read(from: &buf), 
                 errors: FfiConverterSequenceString.read(from: &buf), 
-                cancelled: FfiConverterBool.read(from: &buf)
+                cancelled: FfiConverterBool.read(from: &buf), 
+                resumedBytes: FfiConverterUInt64.read(from: &buf), 
+                freedBytes: FfiConverterUInt64.read(from: &buf)
         )
     }
 
@@ -2890,6 +2908,8 @@ public struct FfiConverterTypeBackupReport: FfiConverterRustBuffer {
         FfiConverterSequenceTypePendingCount.write(value.pendingByDestination, into: &buf)
         FfiConverterSequenceString.write(value.errors, into: &buf)
         FfiConverterBool.write(value.cancelled, into: &buf)
+        FfiConverterUInt64.write(value.resumedBytes, into: &buf)
+        FfiConverterUInt64.write(value.freedBytes, into: &buf)
     }
 }
 

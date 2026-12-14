@@ -5,6 +5,7 @@
 
 use super::engine::{cancelled_err, ObjectWriter, Store, Tick};
 use super::index::{Index, PendingUpload};
+use crate::camera::MediaItem;
 use crate::error::{CamError, Result};
 use s3::creds::Credentials;
 use s3::error::S3Error;
@@ -225,7 +226,10 @@ impl ObjectWriter for MultiWriter<'_> {
 }
 
 impl Store for S3Store {
-    fn begin(&self, rel: &str, size: u64) -> Result<Box<dyn ObjectWriter + '_>> {
+    fn begin(&self, rel: &str, clip: &MediaItem, _offset: u64) -> Result<Box<dyn ObjectWriter + '_>> {
+        // S3 never reports a resumable part, so `_offset` is always 0 here; multipart uploads
+        // resume on their own (see below).
+        let size = clip.size_bytes;
         let key = self.key(rel);
         if size <= self.threshold {
             return Ok(Box::new(SingleWriter { store: self, key, buf: Vec::with_capacity(size as usize) }));

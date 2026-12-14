@@ -52,12 +52,17 @@ pub struct FakeSource {
     pub read_delay: Mutex<Option<std::time::Duration>>,
     /// Paths whose delete the camera refuses.
     pub refuse_delete: Mutex<Vec<String>>,
+    /// Offsets of ranged opens (`open_at` with offset > 0), in order.
+    pub range_requests: Mutex<Vec<u64>>,
+    /// When true the camera ignores Range and sends the whole file (HTTP 200).
+    pub ignore_range: std::sync::atomic::AtomicBool,
 }
 
 impl FakeSource {
     pub fn new(root: &Path) -> Self {
         Self { root: root.to_path_buf(), fetches: AtomicUsize::new(0), fail_after: Mutex::new(None),
-            read_delay: Mutex::new(None), refuse_delete: Mutex::new(Vec::new()) }
+            read_delay: Mutex::new(None), refuse_delete: Mutex::new(Vec::new()),
+            range_requests: Mutex::new(Vec::new()), ignore_range: Default::default() }
     }
 
     pub fn add(&self, path: &str, data: &[u8]) {
@@ -96,6 +101,20 @@ impl BackupSource for FakeSource {
         let fail_after = *self.fail_after.lock().unwrap();
         let file = std::fs::File::open(self.root.join(path))?;
         Ok(Box::new(FakeStream { file, done: 0, fail_after, delay: *self.read_delay.lock().unwrap() }))
+    }
+
+    fn open_at(&self, path: &str, offset: u64) -> Result<(Box<dyn Read + Send>, u64)> {
+        use std::io::{Seek, SeekFrom};
+        if offset == 0 {
+            return Ok((self.open(path)?, 0));
+        }
+        self.fetches.fetch_add(1, Ordering::SeqCst);
+        self.range_requests.lock().unwrap().push(offset);
+        let mut file = std::fs::File::open(self.root.join(path))?;
+        let at = if self.ignore_range.load(Ordering::SeqCst) { 0 } else { offset };
+        file.seek(SeekFrom::Start(at))?;
+        let fail_after = *self.fail_after.lock().unwrap();
+        Ok((Box::new(FakeStream { file, done: 0, fail_after, delay: *self.read_delay.lock().unwrap() }), at))
     }
 
     fn delete(&self, path: &str) -> Result<()> {

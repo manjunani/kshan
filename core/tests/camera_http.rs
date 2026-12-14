@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const BIG: &str = "100GOPRO/GX019999.MP4";
+/// Served whole (200) even when a Range is asked for.
+const NO_RANGE: &str = "100GOPRO/GX019998.MP4";
 
 fn big_file() -> Vec<u8> {
     (0..(3 * 1024 * 1024 + 12345u32)).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect()
@@ -31,6 +33,24 @@ fn respond(mut s: TcpStream, deleted: &Mutex<Vec<String>>) {
     }
     let line = String::from_utf8_lossy(&req).lines().next().unwrap_or_default().to_string();
     let target = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+    let range: Option<usize> = String::from_utf8_lossy(&req)
+        .lines()
+        .find_map(|l| l.to_ascii_lowercase().strip_prefix("range: bytes=").map(str::to_string))
+        .and_then(|r| r.split('-').next().and_then(|n| n.trim().parse().ok()));
+    if target == format!("/videos/DCIM/{BIG}") {
+        if let Some(from) = range {
+            let all = big_file();
+            let head = format!(
+                "HTTP/1.1 206 X\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{}\r\nConnection: close\r\n\r\n",
+                all.len() - from,
+                all.len() - 1,
+                all.len()
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&all[from..]);
+            return;
+        }
+    }
     let fx = |n: &str| std::fs::read(format!("{}/tests/fixtures/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let (code, body): (u16, Vec<u8>) = match target.as_str() {
         "/gopro/camera/info" => (200, fx("camera_info.json")),
@@ -43,7 +63,7 @@ fn respond(mut s: TcpStream, deleted: &Mutex<Vec<String>>) {
             deleted.lock().unwrap().push("100GOPRO/GX011431.MP4".into());
             (200, b"{}".to_vec())
         }
-        t if t == format!("/videos/DCIM/{BIG}") => (200, big_file()),
+        t if t == format!("/videos/DCIM/{BIG}") || t == format!("/videos/DCIM/{NO_RANGE}") => (200, big_file()),
         _ => (404, br#"{"error":"not found"}"#.to_vec()),
     };
     let head = format!("HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
@@ -187,4 +207,24 @@ fn finds_camera_ip_in_ifconfig() {
     assert_eq!(camera_ip_from_ifconfig(out).as_deref(), Some("172.24.146.51"));
     assert_eq!(camera_ip_from_ifconfig("\tinet 172.16.0.2 netmask 0xffff0000\n"), None);
     assert_eq!(Camera::with_base_url("http://x:8080/".into()).file_url("100GOPRO/A.MP4".into()), "http://x:8080/videos/DCIM/100GOPRO/A.MP4");
+}
+
+#[test]
+fn ranged_open_resumes_or_reports_a_whole_file() {
+    use camhub_core::backup::BackupSource;
+    let fake = fake_camera();
+    let cam = Camera::with_base_url(fake.base.clone());
+    let all = big_file();
+    let from = 2 * 1024 * 1024u64;
+    let (mut r, at) = cam.open_at(BIG, from).unwrap();
+    assert_eq!(at, from);
+    let mut got = Vec::new();
+    r.read_to_end(&mut got).unwrap();
+    assert_eq!(got, &all[from as usize..]);
+
+    let (mut r, at) = cam.open_at(NO_RANGE, from).unwrap();
+    assert_eq!(at, 0, "a 200 answer starts at byte 0");
+    let mut got = Vec::new();
+    r.read_to_end(&mut got).unwrap();
+    assert_eq!(got, all);
 }

@@ -12,6 +12,7 @@
 use super::folder::FolderStore;
 use super::index::Index;
 use super::s3::S3Store;
+use super::space::human_bytes;
 use super::{
     smb, BackupEvent, BackupObserver, BackupPhase, BackupReport, BackupSource, Destination, DestinationKind,
     PendingCount, SecretStore, WriteHook,
@@ -36,6 +37,14 @@ const READ_BUF: usize = 1024 * 1024;
 pub(crate) const PAUSE_STEP: Duration = Duration::from_millis(200);
 /// Default minimum time between two byte-progress events of one clip/destination stream.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
+/// A resumed copy starts at a multiple of this, so a torn last write is never kept.
+pub const RESUME_ALIGN: u64 = 1024 * 1024;
+/// Before resuming, this many bytes before the resume point are read again from the source and
+/// compared with the end of the part already copied.
+pub const RESUME_OVERLAP: u64 = 1024 * 1024;
+/// Progress message while the part already copied is read back and hashed.
+pub const CHECKING_PART: &str = "Checking the part already copied";
+const PREFIX_MISMATCH: &str = "the part already copied does not match the camera file";
 
 /// Test hook called by a writer after each chunk: (destination id, bytes written so far). An
 /// `Err` makes that writer fail like a disk error.
@@ -91,9 +100,26 @@ pub(crate) trait Tick: Sync {
 
 /// A connected destination. Shared by the writer threads of one run.
 pub(crate) trait Store: Send + Sync {
-    /// Starts storing `rel` (`size` bytes). Nothing shows under the final name before
-    /// [`ObjectWriter::finish`].
-    fn begin(&self, rel: &str, size: u64) -> Result<Box<dyn ObjectWriter + '_>>;
+    /// Starts storing `rel` (the bytes of `clip`), from byte `offset`: 0 starts afresh, more
+    /// keeps that many bytes of an interrupted copy found by [`Store::resumable`]. Nothing shows
+    /// under the final name before [`ObjectWriter::finish`].
+    fn begin(&self, rel: &str, clip: &MediaItem, offset: u64) -> Result<Box<dyn ObjectWriter + '_>>;
+    /// Length of an interrupted copy of `clip` that can be picked up (folder/SMB part file with a
+    /// matching sidecar, longer than 0 and shorter than the clip). A part that cannot be used is
+    /// removed. None: start from byte 0.
+    fn resumable(&self, _clip: &MediaItem) -> Option<u64> {
+        None
+    }
+    /// Opens the interrupted copy of `rel` to read back the bytes already copied.
+    fn open_part(&self, _rel: &str) -> Result<Box<dyn Read + Send>> {
+        Err(CamError::Other { msg: "no part file".into() })
+    }
+    /// Removes the interrupted copy of `rel`, if any.
+    fn discard_part(&self, _rel: &str) {}
+    /// Removes leftover half-copies that can no longer be used; returns the bytes freed.
+    fn clean_leftovers(&self, _clips: &[MediaItem], _verified: &dyn Fn(&str) -> bool) -> u64 {
+        0
+    }
     /// Reads the stored copy back and returns (size, sha256 hex).
     fn read_back(&self, rel: &str, tick: &dyn Tick) -> Result<(u64, String)>;
     fn put_small(&self, rel: &str, data: &[u8]) -> Result<()>;
@@ -108,6 +134,9 @@ pub(crate) trait ObjectWriter {
     fn write(&mut self, data: &[u8]) -> Result<()>;
     /// All bytes written; `sha` is the source's SHA-256. Makes the copy visible under its name.
     fn finish(self: Box<Self>, sha: &str) -> Result<()>;
+    /// Keeps the partial copy when the writer is dropped (the source stopped mid-clip), so the
+    /// next run can resume it.
+    fn keep_partial(&mut self) {}
 }
 
 pub(crate) fn cancelled_err() -> CamError {
@@ -272,10 +301,108 @@ fn event(tmpl: &BackupEvent, phase: BackupPhase, done: u64, message: Option<Stri
     e
 }
 
-/// Reader thread: streams the clip into every channel and returns (bytes, sha256 hex).
-fn read_clip(
+/// Where the clip's stream starts: an open source stream, its first byte's offset in the clip
+/// and the SHA-256 of the bytes before it (read back from a part file when resuming).
+pub(crate) struct Start {
+    stream: Box<dyn Read + Send>,
+    offset: u64,
+    hasher: Sha256,
+}
+
+impl Start {
+    fn fresh(stream: Box<dyn Read + Send>) -> Self {
+        Self { stream, offset: 0, hasher: Sha256::new() }
+    }
+}
+
+/// The offset every target can resume `clip` from: the shortest usable part, rounded down to
+/// [`RESUME_ALIGN`]; 0 when any target has none. Every target is asked, so each one drops a
+/// part it cannot use.
+fn resume_offset(clip: &MediaItem, targets: &[(&Destination, &dyn Store)]) -> u64 {
+    let lens: Vec<Option<u64>> = targets.iter().map(|(_, s)| s.resumable(clip)).collect();
+    if lens.is_empty() || lens.iter().any(Option::is_none) {
+        return 0;
+    }
+    let min = lens.into_iter().flatten().min().unwrap_or(0);
+    min / RESUME_ALIGN * RESUME_ALIGN
+}
+
+/// Hashes the first `len` bytes of the part file of `rel` on `store`; returns the hasher and
+/// the last [`RESUME_OVERLAP`] bytes.
+fn hash_part(store: &dyn Store, rel: &str, len: u64, tick: &dyn Tick) -> Result<(Sha256, Vec<u8>)> {
+    let mut r = store.open_part(rel)?.take(len);
+    let keep = RESUME_OVERLAP.min(len) as usize;
+    let mut h = Sha256::new();
+    let mut tail: Vec<u8> = Vec::with_capacity(keep + READ_BUF);
+    let mut buf = vec![0u8; READ_BUF];
+    let mut done = 0u64;
+    loop {
+        if tick.stop() {
+            return Err(cancelled_err());
+        }
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        tail.extend_from_slice(&buf[..n]);
+        if tail.len() > keep {
+            tail.drain(..tail.len() - keep);
+        }
+        done += n as u64;
+        tick.tick(done, len);
+    }
+    if done != len {
+        return Err(CamError::Io { msg: format!("part file ended at {done} of {len} bytes") });
+    }
+    Ok((h, tail))
+}
+
+/// Opens the source for `clip`. With `offset` > 0 (a usable part on every target) it hashes the
+/// part already copied, asks the source for the rest (overlapping the last [`RESUME_OVERLAP`]
+/// bytes, which must match the part) and returns a stream from `offset`. Falls back to byte 0
+/// when the part cannot be read or the source ignores the range.
+fn open_source(
     ctl: &Ctl,
     source: &dyn BackupSource,
+    clip: &MediaItem,
+    targets: &[(&Destination, &dyn Store)],
+    offset: u64,
+    tmpl: &BackupEvent,
+) -> Result<Start> {
+    if offset == 0 || targets.is_empty() {
+        return Ok(Start::fresh(source.open(&clip.path)?));
+    }
+    let mut t = tmpl.clone();
+    t.bytes_total = offset;
+    t.message = Some(CHECKING_PART.into());
+    let meter = Meter::new(ctl, &t, BackupPhase::Reading);
+    meter.emit(0, offset, true);
+    let (hasher, tail) = match hash_part(targets[0].1, &clip.path, offset, &meter) {
+        Ok(v) => v,
+        Err(_) if ctl.cancelled() => return Err(cancelled_err()),
+        Err(_) => return Ok(Start::fresh(source.open(&clip.path)?)),
+    };
+    let from = offset - tail.len() as u64;
+    let (mut stream, at) = source.open_at(&clip.path, from)?;
+    if at != from {
+        // The source sent the whole clip (HTTP 200 instead of 206): copy it from byte 0.
+        let stream = if at == 0 { stream } else { source.open(&clip.path)? };
+        return Ok(Start::fresh(stream));
+    }
+    let mut overlap = vec![0u8; tail.len()];
+    stream.read_exact(&mut overlap).map_err(|e| CamError::Network { msg: e.to_string() })?;
+    if overlap != tail {
+        return Err(CamError::Destination { msg: PREFIX_MISMATCH.into() });
+    }
+    Ok(Start { stream, offset, hasher })
+}
+
+/// Reader thread: streams the clip (from `start.offset`) into every channel and returns
+/// (bytes, sha256 hex) of the whole clip.
+fn read_clip(
+    ctl: &Ctl,
+    start: Start,
     clip: &MediaItem,
     mut txs: Vec<Option<SyncSender<Msg>>>,
     tmpl: &BackupEvent,
@@ -283,10 +410,9 @@ fn read_clip(
 ) -> Result<(u64, String)> {
     let meter = Meter::new(ctl, tmpl, BackupPhase::Reading);
     let total = clip.size_bytes;
-    meter.emit(0, total, true);
-    let mut r = source.open(&clip.path)?;
-    let mut h = Sha256::new();
-    let mut done = 0u64;
+    let Start { stream: mut r, offset, hasher: mut h } = start;
+    let mut done = offset;
+    meter.emit(done, total, true);
     loop {
         if ctl.wait_paused() {
             return Err(cancelled_err());
@@ -338,15 +464,16 @@ fn write_clip(
     store: &dyn Store,
     dest_id: &str,
     clip: &MediaItem,
+    offset: u64,
     rx: Receiver<Msg>,
     tmpl: &BackupEvent,
     hook: Option<ChunkHook>,
 ) -> Result<(u64, String)> {
     let total = clip.size_bytes;
     let meter = Meter::new(ctl, tmpl, BackupPhase::Copying);
-    meter.emit(0, total, true);
-    let mut w = store.begin(&clip.path, total)?;
-    let mut done = 0u64;
+    meter.emit(offset, total, true);
+    let mut w = store.begin(&clip.path, clip, offset)?;
+    let mut done = offset;
     let sha = loop {
         if ctl.wait_paused() {
             return Err(cancelled_err());
@@ -364,7 +491,12 @@ fn write_clip(
             Ok(Msg::End(sha)) => break sha,
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => {
-                return Err(CamError::Other { msg: "the source stream stopped".into() })
+                // The source failed (cable pulled, camera asleep): keep what was written so the
+                // next run can pick the copy up. A cancelled run removes it.
+                if !ctl.cancelled() {
+                    w.keep_partial();
+                }
+                return Err(CamError::Other { msg: "the source stream stopped".into() });
             }
         }
     };
@@ -384,7 +516,7 @@ type StreamResult = (Result<(u64, String)>, Vec<Result<(u64, String)>>);
 /// Streams one clip to `targets` at once.
 fn stream_clip(
     ctl: &Ctl,
-    source: &dyn BackupSource,
+    start: Start,
     clip: &MediaItem,
     targets: &[(&Destination, &dyn Store)],
     tmpl: &BackupEvent,
@@ -399,10 +531,11 @@ fn stream_clip(
         rxs.push(rx);
     }
     let panicked = || CamError::Other { msg: "backup thread panicked".into() };
+    let offset = start.offset;
     std::thread::scope(|s| {
         let reader = s.spawn(move || {
             low_qos();
-            read_clip(ctl, source, clip, txs, tmpl, stats)
+            read_clip(ctl, start, clip, txs, tmpl, stats)
         });
         let writers: Vec<_> = targets
             .iter()
@@ -415,7 +548,7 @@ fn stream_clip(
                 let store: &dyn Store = *store;
                 s.spawn(move || {
                     low_qos();
-                    write_clip(ctl, store, &d.id, clip, rx, &t, hook)
+                    write_clip(ctl, store, &d.id, clip, offset, rx, &t, hook)
                 })
             })
             .collect();
@@ -452,6 +585,8 @@ pub(crate) fn run(
         pending_by_destination: Vec::new(),
         errors: Vec::new(),
         cancelled: false,
+        resumed_bytes: 0,
+        freed_bytes: 0,
     };
 
     let mut stores: Vec<Option<Box<dyn Store>>> = Vec::with_capacity(dests.len());
@@ -466,6 +601,7 @@ pub(crate) fn run(
     }
 
     let all_clips = source.list()?;
+    report.freed_bytes += clean_leftovers(dests, &stores, idx, &all_clips);
     let clips: Vec<MediaItem> = match only {
         Some(paths) => all_clips.iter().filter(|c| paths.contains(&c.path)).cloned().collect(),
         None => all_clips.clone(),
@@ -510,7 +646,41 @@ pub(crate) fn run(
 
         let targets: Vec<(&Destination, &dyn Store)> =
             needed.iter().map(|&i| (&dests[i], stores[i].as_deref().expect("connected"))).collect();
-        let (read, writes) = stream_clip(&ctl, source, clip, &targets, &tmpl, o.chunk_hook.clone(), o.stats.clone());
+        let offset = resume_offset(clip, &targets);
+        let start = match open_source(&ctl, source, clip, &targets, offset, &tmpl) {
+            Ok(s) => s,
+            Err(_) if ctl.cancelled() => {
+                report.cancelled = true;
+                break;
+            }
+            Err(CamError::Destination { msg }) if msg == PREFIX_MISMATCH => {
+                // Start this clip from byte 0 next time.
+                for (d, store) in &targets {
+                    store.discard_part(&clip.path);
+                    report.failed += 1;
+                    report.errors.push(format!("{}: {}: {msg}", d.name, clip.path));
+                    let mut ev = event(&tmpl, BackupPhase::Failed, 0, Some(msg.clone()));
+                    ev.destination_id = Some(d.id.clone());
+                    ev.destination_name = Some(d.name.clone());
+                    obs.event(ev);
+                }
+                obs.event(event(&tmpl, BackupPhase::Failed, 0, Some(msg)));
+                continue;
+            }
+            Err(e) => {
+                report.failed += needed.len() as u32;
+                report.errors.push(format!("{}: download failed: {e}", clip.path));
+                obs.event(event(&tmpl, BackupPhase::Failed, 0, Some(format!("download failed: {e}"))));
+                continue;
+            }
+        };
+        let resumed = start.offset;
+        if resumed > 0 {
+            let mut ev = event(&tmpl, BackupPhase::Reading, resumed, Some(format!("Resuming at {}", human_bytes(resumed))));
+            ev.bytes_total = clip.size_bytes;
+            obs.event(ev);
+        }
+        let (read, writes) = stream_clip(&ctl, start, clip, &targets, &tmpl, o.chunk_hook.clone(), o.stats.clone());
         let mut clip_ok = true;
         match read {
             Err(e) => {
@@ -546,6 +716,7 @@ pub(crate) fn run(
                 continue;
             }
             Ok((size, sha)) => {
+                report.resumed_bytes += resumed;
                 let mut stop = false;
                 for (&i, w) in needed.iter().zip(writes) {
                     let d = &dests[i];
@@ -561,6 +732,13 @@ pub(crate) fn run(
                         }
                         Ok((s2, h2)) => {
                             idx.remove_verified(&clip.path, &d.id)?;
+                            if resumed > 0 {
+                                // The part kept from the last run may be wrong: start from 0 next time.
+                                if let Some(st) = stores[i].as_deref() {
+                                    let _ = st.delete(&clip.path);
+                                    st.discard_part(&clip.path);
+                                }
+                            }
                             report.failed += 1;
                             clip_ok = false;
                             let msg = format!(
@@ -598,6 +776,7 @@ pub(crate) fn run(
         }
     }
 
+    report.freed_bytes += clean_leftovers(dests, &stores, idx, &all_clips);
     for (i, d) in dests.iter().enumerate() {
         let mut count = 0u32;
         for c in &all_clips {
@@ -613,4 +792,16 @@ pub(crate) fn run(
         });
     }
     Ok(report)
+}
+
+/// Removes leftover half-copies on every connected destination; returns the bytes freed.
+fn clean_leftovers(dests: &[Destination], stores: &[Option<Box<dyn Store>>], idx: &Index, clips: &[MediaItem]) -> u64 {
+    let mut freed = 0;
+    for (d, store) in dests.iter().zip(stores) {
+        if let Some(store) = store {
+            let verified = |rel: &str| idx.verified_size(rel, &d.id).ok().flatten().is_some();
+            freed += store.clean_leftovers(clips, &verified);
+        }
+    }
+    freed
 }

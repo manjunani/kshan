@@ -284,6 +284,9 @@ its size and [checksum (SHA-256)](glossary.md#checksum-sha-256) compared with th
 matching copies count as backed up. Clips that already have a checked copy are skipped, so you can
 run a backup as often as you like. Clips keep the camera's folder and file names at the destination.
 On S3, clips over 16 MB are sent in parts, and an interrupted upload resumes where it stopped.
+If a backup to a folder or network drive is interrupted (Kshan quits, the Mac sleeps or the cable
+comes out), the next backup picks up the clip where it stopped instead of starting it again.
+Half-copied leftovers that can no longer be used are cleaned up on their own.
 
 ## Publish
 

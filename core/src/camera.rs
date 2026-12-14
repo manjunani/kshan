@@ -242,6 +242,33 @@ impl Camera {
         Ok((resp, total))
     }
 
+    /// Opens `path` from byte `offset` with an HTTP `Range: bytes=<offset>-` request. Returns the
+    /// stream and the offset it really starts at: `offset` on a 206 answer whose Content-Range
+    /// starts there, 0 when the camera ignores the range and sends the whole file (200).
+    pub(crate) fn open_file_at(&self, path: &str, offset: u64) -> Result<(reqwest::blocking::Response, u64)> {
+        if offset == 0 {
+            return Ok((self.open_file(path)?.0, 0));
+        }
+        let req = self.bulk.get(self.file_url(path.to_string())).header(reqwest::header::RANGE, format!("bytes={offset}-"));
+        let resp = check(req.send().map_err(map_err)?)?;
+        if resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            let starts_at = resp
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("bytes "))
+                .and_then(|v| v.split('-').next())
+                .and_then(|v| v.trim().parse::<u64>().ok());
+            if starts_at == Some(offset) {
+                return Ok((resp, offset));
+            }
+            // A range we did not ask for: start again from byte 0.
+            drop(resp);
+            return Ok((self.open_file(path)?.0, 0));
+        }
+        Ok((resp, 0))
+    }
+
     fn stream_to(&self, path: &str, dest: &Path, part: &Path, sink: &dyn ProgressSink) -> Result<String> {
         let (mut resp, total) = self.open_file(path)?;
         if let Some(dir) = dest.parent() {
