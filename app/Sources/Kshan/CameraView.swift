@@ -226,7 +226,7 @@ struct CameraView: View {
                     .labelsHidden()
                     .disabled(model.rec?.encoding == true)
                     Text("To take a photo, pick a Photo mode, then press Record. The viewfinder closes while the camera records.")
-                        .font(DS.meta).foregroundStyle(DS.textMuted).fixedSize(horizontal: false, vertical: true)
+                        .font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(4)
                 }
                 Card("Camera clock", systemImage: "clock") {
                     Button("Set camera clock") {
@@ -239,7 +239,7 @@ struct CameraView: View {
                     }
                     .help("Set the camera's date, time and time zone to this Mac's")
                     Text("Sets the camera's date, time and time zone to this Mac's, so clips sort correctly.")
-                        .font(DS.meta).foregroundStyle(DS.textMuted).fixedSize(horizontal: false, vertical: true)
+                        .font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(4)
                 }
             }
             Card("Heat and battery", systemImage: "thermometer.medium", term: .heatForecast) { ForecastRow() }

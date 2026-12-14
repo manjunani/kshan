@@ -131,7 +131,7 @@ struct PracticeView: View {
                     }
                     ProgressView(value: min(6, max(0, Double(l.level) - 1 + Double(l.passedAtLevel) / 3)), total: 6).tint(DS.accent)
                     Text(l.title).font(DS.cardTitle)
-                    Text(l.nextUnlockHint).font(DS.meta).foregroundStyle(DS.textMuted).fixedSize(horizontal: false, vertical: true)
+                    Text(l.nextUnlockHint).font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(4)
                     HStack(spacing: 4) {
                         Button { model.rehearsing = true } label: {
                             Label("Rehearse with Live director (\(Int(l.targetS)) s)", systemImage: "person.wave.2.fill")

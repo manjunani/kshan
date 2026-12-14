@@ -129,7 +129,7 @@ struct Banner<Trailing: View>: View {
     var body: some View {
         HStack(spacing: DS.s2) {
             Image(systemName: state.icon).foregroundStyle(state.color)
-            Text(text).foregroundStyle(DS.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text(text).foregroundStyle(DS.text).lineLimit(4).textSelection(.enabled)
             Spacer(minLength: 0)
             trailing()
         }
@@ -162,12 +162,12 @@ struct PageHeader<Actions: View>: View {
                     Text(overline.uppercased()).font(DS.overline).tracking(0.6).foregroundStyle(DS.accent)
                 }
                 HStack(spacing: 6) {
-                    Text(title).font(DS.pageTitle).foregroundStyle(DS.text)
+                    Text(title).font(DS.pageTitle).foregroundStyle(DS.text).lineLimit(1)
                     if let term { HelpTip(term: term) }
                 }
                 if let subtitle {
                     Text(subtitle).font(DS.body).foregroundStyle(DS.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1).truncationMode(.tail).help(subtitle)
                 }
             }
             Spacer(minLength: DS.s3)
@@ -285,7 +285,7 @@ struct EmptyState: View {
             Text(title).font(DS.sectionTitle).foregroundStyle(DS.text).multilineTextAlignment(.center)
             if let message {
                 Text(message).font(DS.body).foregroundStyle(DS.textMuted).multilineTextAlignment(.center)
-                    .frame(maxWidth: 380).fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(5).frame(maxWidth: 380)
             }
             if let actionTitle, let action {
                 Button(actionTitle, action: action).buttonStyle(.borderedProminent).padding(.top, DS.s1)

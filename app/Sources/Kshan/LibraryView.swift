@@ -678,7 +678,7 @@ struct MediaDetailView: View {
                             Text(BackupStatusStore.shared.isBackedUp(item.path)
                                  ? "Already has a verified copy. Back up again to add it to new destinations."
                                  : "Copies this clip to every backup destination that is switched on.")
-                                .font(DS.meta).foregroundStyle(DS.textMuted).fixedSize(horizontal: false, vertical: true)
+                                .font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(4)
                         }
                         if let o = ops.outcome { Banner(o.text, state: o.state) }
                     }

@@ -341,7 +341,7 @@ struct PublishAccountsSection: View {
         Section {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("To post straight from Kshan, each site needs a free developer app that you create once. Open a site's setup guide below for the steps. Prefer no setup? Export a clip, then use Upload manually in Edit & publish.")
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(4)
                 HelpTip(term: .developerApp)
             }
             .font(.callout).foregroundStyle(.secondary)

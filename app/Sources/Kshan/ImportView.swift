@@ -166,7 +166,7 @@ struct ImportedClipDetail: View {
                 if clip.note == nil && clip.kind == .video {
                     Card("Highlights", systemImage: "sparkles", term: .highlights, hoverLift: false) {
                         Text("Kshan looks for the strongest moments in this clip on this Mac, then can join the ones you pick into a short reel.")
-                            .font(DS.meta).foregroundStyle(DS.textMuted).fixedSize(horizontal: false, vertical: true)
+                            .font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(4)
                         HStack {
                             Button { Task { await find() } } label: { Label("Find highlights", systemImage: "wand.and.stars") }
                                 .buttonStyle(.borderedProminent).disabled(busy != nil)
