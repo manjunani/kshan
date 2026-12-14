@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.4] - 2026-12-14
+
+### Fixed
+- Library: the clip grid was squeezed to one column because the preview panel always took up room.
+  The panel now opens only when you pick a clip and closes with its **×** button or Esc, so the grid
+  uses the full window.
+
 ## [0.1.3] - 2026-12-14
 
 ### Added
