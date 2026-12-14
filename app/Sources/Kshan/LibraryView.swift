@@ -105,15 +105,30 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             PageHeader("Library", subtitle: subtitle, overline: "Media") { headerActions }
             Divider()
-            HSplitView {
+            HStack(spacing: 0) {
                 sourceList
-                    .frame(minWidth: 180, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
+                    .frame(width: 220)
+                    .frame(maxHeight: .infinity)
+                Divider()
                 mainArea
-                    .frame(minWidth: 340, idealWidth: 720, maxWidth: .infinity, maxHeight: .infinity)
-                detailArea
-                    .frame(minWidth: 300, idealWidth: 420, maxWidth: 620, maxHeight: .infinity)
-                    .background(DS.surface)
+                    .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
+                if hasDetail {
+                    Divider()
+                    detailArea
+                        .frame(width: 400)
+                        .frame(maxHeight: .infinity)
+                        .background(DS.surface)
+                        .overlay(alignment: .topTrailing) {
+                            Button { closeDetail() } label: { Image(systemName: "xmark.circle.fill").font(.title3) }
+                                .buttonStyle(.borderless).foregroundStyle(DS.textFaint)
+                                .padding(DS.s2)
+                                .keyboardShortcut(.escape, modifiers: [])
+                                .help("Close the preview (Esc)")
+                        }
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
+            .animation(.easeOut(duration: 0.15), value: hasDetail)
         }
         .pageBackground()
         .onAppear { imports.load() }
@@ -322,6 +337,23 @@ struct LibraryView: View {
     }
 
     // MARK: Detail
+
+    /// The preview panel shows only when a clip is selected, so the grid gets the full width otherwise.
+    private var hasDetail: Bool {
+        switch current {
+        case .camera: return focus.map { p in model.media.contains { $0.path == p } } ?? false
+        case .folder: return imports.selectedClip.map { p in imports.clips.contains { $0.path == p } } ?? false
+        case .backups: return offlineSelection.map { p in model.backups.contains { $0.localFile == p } } ?? false
+        }
+    }
+
+    private func closeDetail() {
+        switch current {
+        case .camera: focus = nil
+        case .folder: imports.selectedClip = nil
+        case .backups: offlineSelection = nil
+        }
+    }
 
     @ViewBuilder private var detailArea: some View {
         switch current {
