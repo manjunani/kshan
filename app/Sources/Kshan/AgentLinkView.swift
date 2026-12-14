@@ -3,50 +3,94 @@ import AppKit
 import CamHubCore
 
 /// Agent Link: lets the user's own AI agents use the camera through kshan-mcp (off by default).
+/// Polls for approval requests and video jobs every 3 s, off the main thread, only while Agent Link is on.
 @MainActor
 final class AgentLinkModel: ObservableObject {
     static let shared = AgentLinkModel()
     @Published var settings: AgentLinkSettings?
     @Published var pending: [ApprovalRequest] = []
     @Published var audit: [AuditEntry] = []
+    /// Newest agent requests, for the live Activity list on the Agents screen.
+    @Published var recent: [AuditEntry] = []
     /// Video jobs agents are working on together (newest first).
     @Published var jobs: [VideoJobView] = []
     @Published var message: String?
     private var timer: Timer?
+    private var polling = false
+    /// True while the Agents screen is open; only then the activity list is refreshed.
+    var watchingActivity = false { didSet { if watchingActivity { poll() } } }
 
     init() {
-        settings = try? agentLinkSettings()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
+        Task {
+            settings = try? await runCore { try agentLinkSettings() }
+            updateTimer()
         }
     }
+
+    deinit { timer?.invalidate() }
 
     var enabled: Bool { settings?.enabled == true }
 
     func save(_ s: AgentLinkSettings) {
         do { try setAgentLinkSettings(s: s); settings = try agentLinkSettings(); message = "Saved." }
         catch { message = report("agent link", error) }
+        updateTimer()
+    }
+
+    private func updateTimer() {
+        if enabled {
+            guard timer == nil else { return }
+            timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.poll() }
+            }
+            poll()
+        } else {
+            timer?.invalidate(); timer = nil
+            pending = []
+        }
     }
 
     /// Shows approval prompts for requests from the MCP server.
     private func poll() {
-        pending = ((try? pendingApprovals()) ?? []).filter { $0.status == "pending" }
-        let latest = (try? listVideoJobs(limit: 10)) ?? []
-        if latest != jobs { jobs = latest }
+        guard enabled, !polling else { return }
+        polling = true
+        let wantActivity = watchingActivity
+        Task {
+            let r = try? await runCore { () -> ([ApprovalRequest], [VideoJobView], [AuditEntry]?) in
+                let p = ((try? pendingApprovals()) ?? []).filter { $0.status == "pending" }
+                let j = (try? listVideoJobs(limit: 10)) ?? []
+                let a = wantActivity ? ((try? auditLog(limit: 12)) ?? []) : nil
+                return (p, j, a)
+            }
+            if let (p, j, a) = r {
+                if p != pending { pending = p }
+                if j != jobs { jobs = j }
+                if let a, a != recent { recent = a }
+            }
+            polling = false
+        }
     }
 
     func decide(_ r: ApprovalRequest, _ approve: Bool) {
-        try? decideApproval(id: r.id, approve: approve)
-        pending.removeAll { $0.id == r.id }
+        let id = r.id
+        pending.removeAll { $0.id == id }
+        Task { _ = try? await runCore { try decideApproval(id: id, approve: approve) } }
     }
 
-    func loadAudit() { audit = (try? auditLog(limit: 200)) ?? [] }
+    /// Output files of edits agents rendered with approval (newest first) that still exist.
+    @Published var renderedEdits: [String] = []
 
-    /// Output files of edits agents rendered with approval (newest first), from the audit log.
-    var renderedEdits: [String] {
-        audit.filter { $0.tool == "render_edit" && $0.decision == "approved" && $0.note.hasPrefix("rendered ") }
-            .map { String($0.note.dropFirst("rendered ".count)) }
-            .filter { FileManager.default.fileExists(atPath: $0) }
+    func loadAudit() {
+        Task {
+            guard let r = try? await runCore({ () throws -> ([AuditEntry], [String]) in
+                let a = try auditLog(limit: 200)
+                let edits = a.filter { $0.tool == "render_edit" && $0.decision == "approved" && $0.note.hasPrefix("rendered ") }
+                    .map { String($0.note.dropFirst("rendered ".count)) }
+                    .filter { FileManager.default.fileExists(atPath: $0) }
+                return (a, edits)
+            }) else { return }
+            audit = r.0; renderedEdits = r.1
+        }
     }
 
 }
@@ -57,18 +101,19 @@ struct ApprovalBanner: View {
     var body: some View {
         if let r = link.pending.first {
             HStack(spacing: 12) {
-                Image(systemName: "hand.raised.fill").font(.title2).foregroundStyle(.orange)
+                Image(systemName: "hand.raised.fill").font(.title2).foregroundStyle(DS.warn)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(r.caller) wants to \(friendlyToolAction(r.tool))").bold()
                     Text(r.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                if link.pending.count > 1 { Text("+\(link.pending.count - 1) more").foregroundStyle(.secondary) }
+                if link.pending.count > 1 { StatusChip("+\(link.pending.count - 1) more", state: .warn) }
                 Button("Deny") { link.decide(r, false) }
                 Button("Approve") { link.decide(r, true) }.buttonStyle(.borderedProminent)
             }
             .padding(12)
-            .background(.orange.opacity(0.15))
+            .background(DS.warn.opacity(0.12))
+            .overlay(alignment: .bottom) { Rectangle().fill(DS.warn.opacity(0.4)).frame(height: 1) }
         }
     }
 }
@@ -80,65 +125,110 @@ struct AgentsView: View {
     @State private var copied: String?
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Let my agents use Kshan", isOn: Binding(
-                    get: { link.enabled },
-                    set: { on in link.save(AgentLinkSettings(enabled: on)) }))
-                Text("Off by default. Turn it on to let AI apps on this Mac, such as Claude Desktop, Claude Code or Cursor, work with Kshan. They can read camera status, clips and practice results, find highlights and suggest edits. Several agents can work on one video together.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Text("Taking a snapshot, recording, saving an edited video and uploading to YouTube always ask you first. Every request is logged.")
-                    .font(.callout).foregroundStyle(.secondary)
-                LabeledContent {
-                    Text(Self.mcpPath).font(.callout.monospaced()).textSelection(.enabled)
-                } label: { TermLabel("Connection for AI apps (MCP)", term: .mcp) }
-            } header: {
-                TermLabel("Connect your AI agent", term: .agent)
+        VStack(spacing: 0) {
+            PageHeader("Agents", subtitle: "Let AI apps on this Mac, such as Claude Desktop, Claude Code or Cursor, work with Kshan. Risky actions always ask you first.",
+                       overline: "Agents", term: .agent) {
+                StatusChip(link.enabled ? "Agents allowed" : "Off", state: link.enabled ? .ok : .neutral,
+                           icon: link.enabled ? "sparkles" : "pause.circle")
+                Button { link.loadAudit(); showAudit = true } label: { Label("Request history", systemImage: "list.bullet.clipboard") }
+                Button { link.loadAudit() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    .keyboardShortcut("r", modifiers: .command).help("Read agent activity again (⌘R)")
             }
-            Section("Set up an AI app") {
-                ForEach(Self.clients, id: \.name) { c in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(c.name).bold()
-                            if let t = c.term { HelpTip(term: t) }
-                            Spacer()
-                            Button(copied == c.name ? "Copied" : "Copy") { copy(c) }
-                        }
-                        Text(c.hint).font(.callout).foregroundStyle(.secondary)
-                        Text(c.text).font(.callout.monospaced()).textSelection(.enabled)
-                            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-            if !link.jobs.isEmpty {
+            Form {
                 Section {
-                    ForEach(link.jobs, id: \.id) { job in VideoJobRow(job: job) }
+                    Toggle("Let my agents use Kshan", isOn: Binding(
+                        get: { link.enabled },
+                        set: { on in link.save(AgentLinkSettings(enabled: on)) }))
+                    Text("Off by default. When on, agents can read camera status, clips and practice results, find highlights and suggest edits. Several agents can work on one video together.")
+                        .font(.callout).foregroundStyle(DS.textMuted)
+                    Label("Taking a snapshot, recording, saving an edited video and uploading to YouTube always ask you first. Every request is logged.",
+                          systemImage: "hand.raised")
+                        .font(.callout).foregroundStyle(DS.textMuted)
+                    LabeledContent {
+                        Text(Self.mcpPath).font(.callout.monospaced()).textSelection(.enabled)
+                    } label: { TermLabel("Connection for AI apps (MCP)", term: .mcp) }
                 } header: {
-                    TermLabel("Video jobs", term: .videoJob)
+                    TermLabel("Connect your AI agent", term: .agent)
                 }
-            }
-            Section("Activity") {
-                Text(link.pending.isEmpty ? "No requests waiting." : "\(link.pending.count) request(s) waiting for your approval (see the banner above).")
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 4) {
-                    Button("Request history (audit log)…") { link.loadAudit(); showAudit = true }
-                    HelpTip(term: .auditLog)
+                Section {
+                    if !link.enabled {
+                        Text("Turn on \u{201C}Let my agents use Kshan\u{201D} to see live activity.").foregroundStyle(DS.textMuted)
+                    } else if link.recent.isEmpty {
+                        Text(link.pending.isEmpty ? "No agent requests yet. Connect an AI app below, then ask it to use Kshan." : "")
+                            .foregroundStyle(DS.textMuted)
+                    }
+                    if !link.pending.isEmpty {
+                        Banner("\(link.pending.count) request(s) waiting for your approval (see the bar at the top).", state: .warn)
+                    }
+                    ForEach(Array(link.recent.prefix(12).enumerated()), id: \.offset) { _, e in
+                        HStack(spacing: DS.s2) {
+                            StatusChip(decisionText(e.decision), state: decisionState(e.decision))
+                            Text("\(e.caller) · \(friendlyToolAction(e.tool))").lineLimit(1)
+                            Spacer()
+                            Text(Date(timeIntervalSince1970: TimeInterval(e.at)), style: .relative)
+                                .font(DS.meta.monospacedDigit()).foregroundStyle(DS.textFaint)
+                        }
+                    }
+                    ForEach(link.renderedEdits.prefix(5), id: \.self) { path in
+                        HStack {
+                            Label((path as NSString).lastPathComponent, systemImage: "film")
+                            Spacer()
+                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                        }
+                    }
+                    if let m = link.message { Text(m).font(.callout).foregroundStyle(DS.textMuted) }
+                } header: {
+                    HStack(spacing: 4) { Text("Activity"); HelpTip(term: .auditLog) }
                 }
-                ForEach(link.renderedEdits.prefix(5), id: \.self) { path in
-                    HStack {
-                        Label((path as NSString).lastPathComponent, systemImage: "film")
-                        Spacer()
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                if !link.jobs.isEmpty {
+                    Section {
+                        ForEach(link.jobs, id: \.id) { job in VideoJobRow(job: job) }
+                    } header: {
+                        TermLabel("Video jobs", term: .videoJob)
                     }
                 }
-                if let m = link.message { Text(m).font(.callout).foregroundStyle(.secondary) }
+                Section("Set up an AI app") {
+                    ForEach(Self.clients, id: \.name) { c in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(c.name).bold()
+                                if let t = c.term { HelpTip(term: t) }
+                                Spacer()
+                                Button { copy(c) } label: {
+                                    Label(copied == c.name ? "Copied" : "Copy", systemImage: copied == c.name ? "checkmark" : "doc.on.doc")
+                                }
+                            }
+                            Text(c.hint).font(.callout).foregroundStyle(DS.textMuted)
+                            Text(c.text).font(.callout.monospaced()).textSelection(.enabled)
+                                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(DS.sunken, in: RoundedRectangle(cornerRadius: DS.radiusInput))
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
             }
+            .dsForm()
         }
-        .formStyle(.grouped)
-        .onAppear { link.loadAudit() }
+        .pageBackground()
+        .onAppear { link.loadAudit(); link.watchingActivity = true }
+        .onDisappear { link.watchingActivity = false }
         .sheet(isPresented: $showAudit) { AuditSheet() }
+    }
+
+    private func decisionText(_ d: String) -> String {
+        switch d {
+        case "approved": return "Approved"; case "denied": return "Denied"; case "expired": return "Expired"
+        case "auto", "allowed": return "Allowed"; case "pending": return "Waiting"
+        default: return d.capitalized
+        }
+    }
+    private func decisionState(_ d: String) -> StatusState {
+        switch d {
+        case "approved", "auto", "allowed": return .ok
+        case "denied", "expired": return .warn
+        case "pending": return .running
+        default: return .info
+        }
     }
 
     struct Client { let name: String; let hint: String; let text: String; var term: GlossaryTerm? = nil }
@@ -187,7 +277,7 @@ struct VideoJobRow: View {
                         Image(systemName: Self.icon(t.status)).foregroundStyle(Self.color(t.status))
                     }
                     .padding(6)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                    .background(DS.sunken, in: RoundedRectangle(cornerRadius: DS.radiusInput))
                     .accessibilityElement(children: .combine)
                 }
             }

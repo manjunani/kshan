@@ -9,6 +9,15 @@ struct SettingsView: View {
     @State private var xServer = ""
 
     var body: some View {
+        VStack(spacing: 0) {
+            PageHeader("Settings", subtitle: "Live streaming, AI shot planning, publishing accounts and storage. Passwords and keys stay in your Mac's Keychain.",
+                       overline: "Settings")
+            form
+        }
+        .pageBackground()
+    }
+
+    private var form: some View {
         Form {
             Section("Live streaming: how it is sent") {
                 Picker("Send from", selection: Binding(
@@ -19,7 +28,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.radioGroup)
                 Text("This Mac sends a separate live stream to each site, so each one uses part of your upload speed. Sending once through a cloud server is planned.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(DS.textMuted)
             }
             if let s = settings {
                 Section {
@@ -57,12 +66,12 @@ struct SettingsView: View {
                 Text("Kshan is free and open source. If it saves you time, you can support its development.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            if let error { Text(error).foregroundStyle(.red) }
+            if let error { Section { Banner(error, state: .error) } }
         }
-        .formStyle(.grouped)
-        .textFieldStyle(.roundedBorder)
-        .onAppear {
-            do { settings = try liveSettingsGet(); xServer = settings?.xServer ?? "" } catch { self.error = friendlyError(error) }
+        .dsForm()
+        .task {
+            do { settings = try await runCore { try liveSettingsGet() }; xServer = settings?.xServer ?? "" }
+            catch { self.error = friendlyError(error) }
         }
     }
 
@@ -78,12 +87,12 @@ struct SettingsView: View {
 /// Anthropic API key for shot planning (stored only in the Keychain).
 struct AIKeySection: View {
     @State private var key = ""
-    @State private var has = hasAnthropicKey()
+    @State private var has = false
     @State private var msg: String?
     var body: some View {
         Section("AI shot planning") {
-            HStack {
-                TermLabel("Claude key", term: .apiKey)
+            LabeledContent {
+              HStack {
                 SecureField("Claude key (Anthropic API key)", text: $key, prompt: Text(has ? "Saved. Paste a new key to replace it" : "sk-ant-…"))
                     .labelsHidden()
                 Button("Save") {
@@ -91,11 +100,14 @@ struct AIKeySection: View {
                     catch { msg = report("ai key", error) }
                 }.disabled(key.isEmpty)
                 if has { Button("Remove") { try? setAnthropicKey(key: ""); has = hasAnthropicKey(); msg = "Removed." } }
-            }
+              }
+            } label: { TermLabel("Claude key", term: .apiKey) }
+            if has { StatusChip("Key saved in Keychain", state: .ok, icon: "key.fill") }
             Text("Only Shot list uses this key. Kshan sends Claude your scene description, never your audio or video. Everything else runs on this Mac.")
                 .font(.callout).foregroundStyle(.secondary)
             if let msg { Text(msg).font(.callout).foregroundStyle(.secondary) }
         }
+        .task { has = (try? await runCore { hasAnthropicKey() }) ?? false }
     }
 }
 

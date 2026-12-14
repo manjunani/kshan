@@ -17,21 +17,40 @@ final class PracticeModel: ObservableObject {
     @Published var ladder: LadderStatus?
     @Published var rehearsing = false
 
+    /// Reads the ladder, takes and comparison off the main thread.
     func load() {
-        ladder = try? ladderStatus()
-        takes = (try? listTakes())?.reversed() ?? []
-        comparison = try? compareTakes()
-        if selected == nil { selected = takes.first }
+        Task {
+            let r: (LadderStatus?, [Take], TakeComparison?)? = try? await runCore {
+                ((try? ladderStatus()), (try? listTakes())?.reversed() ?? [], (try? compareTakes()) ?? nil)
+            }
+            guard let (l, t, c) = r else { return }
+            ladder = l; takes = t; comparison = c
+            if selected == nil || !takes.contains(where: { $0.id == selected?.id }) { selected = takes.first }
+        }
+    }
+
+    func delete(_ t: Take) {
+        let id = t.id
+        Task {
+            _ = try? await runCore { try deleteTake(id: id) }
+            if selected?.id == id { selected = nil }
+            load()
+        }
     }
 
     func analyze(url: URL) async {
         busy = true
         do {
             let r = try await CoachEngine.analyze(url: url) { msg in Task { @MainActor in self.status = msg } }
-            let stats = analyzeSpeech(words: r.words, totalDurationS: r.durationS, eyeContactRatio: r.eyeContact)
-            let takeId = try saveTake(sourcePath: url.path, durationS: r.durationS, transcript: r.transcript, stats: stats)
+            let path = url.path
+            let (stats, newLadder) = try await runCore { () throws -> (SpeechStats, LadderStatus?) in
+                let stats = analyzeSpeech(words: r.words, totalDurationS: r.durationS, eyeContactRatio: r.eyeContact)
+                let takeId = try saveTake(sourcePath: path, durationS: r.durationS, transcript: r.transcript, stats: stats)
+                return (stats, try? ladderRecordTake(takeId: takeId, stats: stats))
+            }
+            _ = stats
             let before = ladder?.level
-            ladder = try? ladderRecordTake(takeId: takeId, stats: stats)
+            ladder = newLadder
             if let b = before, let now = ladder?.level, now > b { status = "Level \(now) unlocked: \(ladder?.title ?? "")" }
             status = r.words.isEmpty ? "Take saved, but no speech was heard. Speak up and keep the mic uncovered." : "Take saved."
             selected = nil
@@ -56,7 +75,7 @@ final class PracticeModel: ObservableObject {
             let dest = Paths.downloads.appendingPathComponent(newest.name)
             status = "Downloading \(newest.name)…"
             let path = newest.path, destPath = dest.path
-            _ = try await runCore { try cam.downloadTo(path: path, destFile: destPath, sink: ProgressReporter { _, _, _ in }) }
+            _ = try await runCore(qos: .utility) { try cam.downloadTo(path: path, destFile: destPath, sink: ProgressReporter { _, _, _ in }) }
             await analyze(url: dest)
         } catch { status = report("practice stop", error); recording = false }
     }
@@ -67,89 +86,116 @@ struct PracticeView: View {
     @StateObject private var model = PracticeModel()
 
     var body: some View {
-        HSplitView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Practice").font(.title2.bold())
-                Text("Record a short take (one try) talking to the camera. Kshan listens and watches on this Mac only, then shows how you did.")
-                    .foregroundStyle(.secondary)
-                if let l = model.ladder {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text("Level \(l.level) of 6").font(.headline)
-                                Spacer()
-                                Text("\(l.passedAtLevel)/3 passed").foregroundStyle(.secondary).monospacedDigit()
-                            }
-                            Text(l.title).font(.title3.bold())
-                            Text(l.nextUnlockHint).font(.callout).foregroundStyle(.secondary)
-                            HStack(spacing: 4) {
-                                Button { model.rehearsing = true } label: {
-                                    Label("Rehearse with Live director (\(Int(l.targetS)) s)", systemImage: "person.wave.2.fill")
-                                }
-                                .buttonStyle(.borderedProminent).disabled(model.busy || model.recording)
-                                HelpTip(term: .liveDirector)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    } label: {
-                        HStack(spacing: 4) { Label("Confidence ladder", systemImage: "stairs"); HelpTip(term: .confidenceLadder) }
-                    }
-                }
-                HStack {
-                    if model.recording {
-                        Button { if let c = app.camera { Task { await model.stopRecording(c, app: app) } } } label: {
-                            Label("Stop and analyse", systemImage: "stop.circle.fill")
-                        }.buttonStyle(.borderedProminent).tint(.red)
-                        if let s = model.recordStart {
-                            TimelineView(.periodic(from: s, by: 1)) { ctx in
-                                Text(String(format: "%.0f s", ctx.date.timeIntervalSince(s))).monospacedDigit()
-                            }
-                        }
-                    } else {
-                        Button { if let c = app.camera { Task { await model.startRecording(c) } } } label: {
-                            Label("Record a take", systemImage: "record.circle")
-                        }.buttonStyle(.borderedProminent).tint(.red).disabled(app.camera == nil || model.busy)
-                    }
-                    Button("Analyse a clip…") {
-                        let p = NSOpenPanel(); p.allowedContentTypes = [.movie, .mpeg4Movie]; p.directoryURL = Paths.downloads
-                        if p.runModal() == .OK, let u = p.url { Task { await model.analyze(url: u) } }
-                    }.disabled(model.busy || model.recording)
-                }
-                if model.busy { ProgressView().controlSize(.small) }
-                if let s = model.status { Text(s).foregroundStyle(.secondary).textSelection(.enabled) }
-                if let c = model.comparison, model.takes.count >= 2 {
-                    GroupBox("Since your first take") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            change("Filler words per minute", c.fillersPerMinuteChange, lowerIsBetter: true)
-                            change("Words per minute", c.wpmChange, lowerIsBetter: nil)
-                            change("Pauses longer than 2 s", Double(c.pausesChange), lowerIsBetter: true)
-                            if let e = c.eyeContactChange { change("Eye contact (percentage points)", e * 100, lowerIsBetter: false) }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                Text("Takes").font(.headline).padding(.top, 6)
-                List(model.takes, id: \.id, selection: Binding(get: { model.selected?.id }, set: { id in model.selected = model.takes.first { $0.id == id } })) { t in
-                    HStack {
-                        Text(Date(timeIntervalSince1970: TimeInterval(t.createdAt)), format: .dateTime.day().month().hour().minute())
-                        Spacer()
-                        Text(String(format: "%.0f words/min · %.1f fillers/min", t.stats.wordsPerMinute, t.stats.fillersPerMinute))
-                            .foregroundStyle(.secondary).monospacedDigit()
-                    }.tag(t.id)
-                }
-                .overlay { if model.takes.isEmpty { ContentUnavailableView("No takes yet", systemImage: "mic", description: Text("Record your first 30-second take.")) } }
+        VStack(spacing: 0) {
+            PageHeader("Practice", subtitle: "Record a short take talking to the camera. Kshan listens and watches on this Mac only, then shows how you did.",
+                       overline: "Create") {
+                Button("Analyse a clip…") { pickClip() }.disabled(model.busy || model.recording)
+                    .keyboardShortcut("o", modifiers: .command)
+                    .help("Analyse a video already on this Mac (⌘O)")
             }
-            .padding()
-            .frame(minWidth: 380, idealWidth: 460, maxHeight: .infinity)
-
-            Group {
-                if let t = model.selected { TakeDetail(take: t) { try? deleteTake(id: t.id); model.selected = nil; model.load() } }
-                else { ContentUnavailableView("Select a take", systemImage: "waveform") }
+            HSplitView {
+                ScrollView { left.padding(DS.s5) }
+                    .frame(minWidth: 380, idealWidth: 460, maxHeight: .infinity)
+                Group {
+                    if let t = model.selected { TakeDetail(take: t) { model.delete(t) } }
+                    else {
+                        EmptyState(icon: "waveform", title: "No take selected",
+                                   message: "Record a take or pick one from the list to see your pace, filler words and eye contact.")
+                    }
+                }
+                .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
+                .background(DS.surface)
             }
-            .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
         }
+        .pageBackground()
         .onAppear { model.load() }
         .sheet(isPresented: $model.rehearsing) {
             RehearsalSheet(targetS: model.ladder?.targetS ?? 30) { url in Task { await model.analyze(url: url) } }
                 .environmentObject(app)
+        }
+    }
+
+    private func pickClip() {
+        let p = NSOpenPanel(); p.allowedContentTypes = [.movie, .mpeg4Movie]; p.directoryURL = Paths.downloads
+        if p.runModal() == .OK, let u = p.url { Task { await model.analyze(url: u) } }
+    }
+
+    @ViewBuilder private var left: some View {
+        VStack(alignment: .leading, spacing: DS.s3) {
+            if let l = model.ladder {
+                Card("Confidence ladder", systemImage: "stairs", term: .confidenceLadder) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Level \(l.level) of 6").font(DS.sectionTitle)
+                        Spacer()
+                        StatusChip("\(l.passedAtLevel)/3 passed", state: l.passedAtLevel >= 3 ? .ok : .info)
+                    }
+                    ProgressView(value: min(6, max(0, Double(l.level) - 1 + Double(l.passedAtLevel) / 3)), total: 6).tint(DS.accent)
+                    Text(l.title).font(DS.cardTitle)
+                    Text(l.nextUnlockHint).font(DS.meta).foregroundStyle(DS.textMuted).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) {
+                        Button { model.rehearsing = true } label: {
+                            Label("Rehearse with Live director (\(Int(l.targetS)) s)", systemImage: "person.wave.2.fill")
+                        }
+                        .buttonStyle(.borderedProminent).disabled(model.busy || model.recording)
+                        HelpTip(term: .liveDirector)
+                    }
+                }
+            }
+            Card("Record a take", systemImage: "record.circle") {
+                HStack {
+                    if model.recording {
+                        Button { if let c = app.camera { Task { await model.stopRecording(c, app: app) } } } label: {
+                            Label("Stop and analyse", systemImage: "stop.circle.fill")
+                        }.buttonStyle(.borderedProminent).tint(DS.bad)
+                        if let s = model.recordStart {
+                            TimelineView(.periodic(from: s, by: 1)) { ctx in
+                                StatusChip(String(format: "Recording %.0f s", ctx.date.timeIntervalSince(s)), state: .error, icon: "record.circle.fill")
+                            }
+                        }
+                    } else {
+                        Button { if let c = app.camera { Task { await model.startRecording(c) } } } label: {
+                            Label("Record with the GoPro", systemImage: "record.circle")
+                        }.buttonStyle(.borderedProminent).tint(DS.bad).disabled(app.camera == nil || model.busy)
+                    }
+                    Spacer()
+                }
+                if app.camera == nil && !model.recording {
+                    Text("Connect the GoPro to record here, or use Rehearse to record with this Mac's camera.")
+                        .font(DS.meta).foregroundStyle(DS.textMuted)
+                }
+                if model.busy { LiveProgress(label: model.status ?? "Working…", done: 0, total: 0) }
+                else if let s = model.status { Text(s).font(DS.meta).foregroundStyle(DS.textMuted).textSelection(.enabled) }
+            }
+            if let c = model.comparison, model.takes.count >= 2 {
+                Card("Since your first take", systemImage: "chart.line.uptrend.xyaxis") {
+                    change("Filler words per minute", c.fillersPerMinuteChange, lowerIsBetter: true)
+                    change("Words per minute", c.wpmChange, lowerIsBetter: nil)
+                    change("Pauses longer than 2 s", Double(c.pausesChange), lowerIsBetter: true)
+                    if let e = c.eyeContactChange { change("Eye contact (percentage points)", e * 100, lowerIsBetter: false) }
+                }
+            }
+            SectionTitle("Takes", systemImage: "list.bullet")
+            if model.takes.isEmpty {
+                EmptyState(icon: "mic", title: "No takes yet", message: "Record your first 30-second take. Look at the lens and talk about anything.")
+                    .frame(height: 220)
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(model.takes, id: \.id) { t in
+                        Button { model.selected = t } label: {
+                            HStack {
+                                Text(Date(timeIntervalSince1970: TimeInterval(t.createdAt)), format: .dateTime.day().month().hour().minute())
+                                Spacer()
+                                Text(String(format: "%.0f wpm · %.1f fillers/min", t.stats.wordsPerMinute, t.stats.fillersPerMinute))
+                                    .font(DS.meta.monospacedDigit()).foregroundStyle(DS.textMuted)
+                            }
+                            .padding(.horizontal, DS.s2).padding(.vertical, 6)
+                            .background(model.selected?.id == t.id ? DS.accentSoft : .clear, in: RoundedRectangle(cornerRadius: DS.radiusInput))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
     }
 
@@ -158,8 +204,11 @@ struct PracticeView: View {
         HStack {
             Text(label)
             Spacer()
-            Text(String(format: "%+.1f", v)).monospacedDigit()
-                .foregroundStyle(better == nil || v == 0 ? Color.primary : (better! ? .green : .orange))
+            if better == nil || v == 0 {
+                Text(String(format: "%+.1f", v)).monospacedDigit()
+            } else {
+                StatusChip(String(format: "%+.1f", v), state: better! ? .ok : .warn, icon: better! ? "arrow.up.right" : "arrow.down.right")
+            }
         }
     }
 }
@@ -172,7 +221,7 @@ struct TakeDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if let player { VideoPlayer(player: player).frame(height: 260) }
+                if let player { VideoPlayer(player: player).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: DS.radiusCard)) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 10) {
                     stat("Pace", String(format: "%.0f words/min", take.stats.wordsPerMinute), hint: "130–160 feels natural", term: .wordsPerMinute)
                     stat("Filler words", String(format: "%.1f / min", take.stats.fillersPerMinute), hint: "\(take.stats.fillers) in total", term: .fillerWords)
@@ -192,22 +241,17 @@ struct TakeDetail: View {
                 }
             }.padding()
         }
-        .onAppear {
-            if FileManager.default.fileExists(atPath: take.sourcePath) { player = AVPlayer(url: URL(fileURLWithPath: take.sourcePath)) }
+        .task {
+            let path = take.sourcePath
+            if (try? await runCore { FileManager.default.fileExists(atPath: path) }) == true {
+                player = AVPlayer(url: URL(fileURLWithPath: path))
+            }
         }
+        .onDisappear { player?.pause() }
         .id(take.id)
     }
 
     private func stat(_ title: String, _ value: String, hint: String, term: GlossaryTerm? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(title)
-                if let term { HelpTip(term: term) }
-            }.foregroundStyle(.secondary)
-            Text(value).font(.title2.bold().monospacedDigit())
-            Text(hint).font(.callout).foregroundStyle(.secondary)
-        }
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        MetricTile(title: title, value: value, hint: hint, term: term)
     }
 }

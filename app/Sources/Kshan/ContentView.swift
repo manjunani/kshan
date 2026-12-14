@@ -86,7 +86,12 @@ struct ContentView: View {
                     case .camera: CameraView()
                     case .practice: PracticeView()
                     case .shots: ShotListView()
-                    case .backup: BackupView()
+                    case .backup:
+                        VStack(spacing: 0) {
+                            PageHeader("Backup", subtitle: "Where Kshan keeps safe copies of your clips: a folder or drive, a network drive (NAS) or cloud storage.",
+                                       overline: "Media", term: .verifiedBackup)
+                            BackupView()
+                        }
                     case .publish: PublishView()
                     case .live: LiveView()
                     case .agents: AgentsView()

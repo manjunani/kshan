@@ -11,6 +11,8 @@ struct DownloadsSection: View {
     var body: some View {
         Section("Downloads") {
             LabeledContent("Full-quality copies on this Mac", value: "\(files) files · \(bytes.megabytes)")
+            Text("Kshan keeps up to 20 GB here and removes the least recently used copies beyond that. Practice takes are kept.")
+                .font(.callout).foregroundStyle(DS.textMuted)
             HStack {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Paths.downloads]) }
                 Spacer()
@@ -18,7 +20,7 @@ struct DownloadsSection: View {
             }
             if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
         }
-        .onAppear(perform: measure)
+        .onAppear { measure() }
         .confirmationDialog("Move \(files) downloaded files (\(bytes.megabytes)) to the Trash?", isPresented: $confirm) {
             Button("Move to Trash", role: .destructive) { clear() }
         } message: {
@@ -27,10 +29,14 @@ struct DownloadsSection: View {
     }
 
     private func measure() {
-        let fm = FileManager.default
-        let items = (try? fm.contentsOfDirectory(at: Paths.downloads, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        files = items.count
-        bytes = items.reduce(0) { $0 + UInt64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        let dir = Paths.downloads
+        Task {
+            let r = try? await runCore(qos: .utility) { () -> (Int, UInt64) in
+                let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+                return (items.count, items.reduce(0) { $0 + UInt64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) })
+            }
+            if let r { files = r.0; bytes = r.1 }
+        }
     }
 
     private func clear() {

@@ -23,8 +23,19 @@ final class PublishQueue: ObservableObject {
     private var reporter: ProgressReporter?
     private var timer: Timer?
 
+    private var refreshing = false
+
+    /// Reads the job list off the main thread; skips if a read is already running.
     func refresh() {
-        do { jobs = try listJobs() } catch { self.error = friendlyError(error) }
+        guard !refreshing else { return }
+        refreshing = true
+        Task {
+            do {
+                let j = try await runCore { try listJobs() }
+                if j != jobs { jobs = j }
+            } catch { self.error = friendlyError(error) }
+            refreshing = false
+        }
     }
 
     func start() {
@@ -34,7 +45,7 @@ final class PublishQueue: ObservableObject {
         reporter = r
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in Task { @MainActor in self?.refresh() } }
         Task {
-            do { try await runCore { try runQueue(sink: r) } } catch { self.error = friendlyError(error) }
+            do { try await runCore(qos: .utility) { try runQueue(sink: r) } } catch { self.error = friendlyError(error) }
             running = false
             timer?.invalidate(); timer = nil
             reporter = nil
@@ -48,53 +59,68 @@ final class PublishQueue: ObservableObject {
 struct PublishView: View {
     @ObservedObject private var queue = PublishQueue.shared
 
+    private var pending: Bool { queue.jobs.contains { [.queued, .exporting, .uploading, .processing].contains($0.status) } }
+
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                TermLabel("Publish queue", term: .publishQueue).font(.title2)
-                Spacer()
+        VStack(spacing: 0) {
+            PageHeader("Publish", subtitle: "Clips waiting to go to YouTube, Instagram and X. Uploads keep going while you use other screens.",
+                       overline: "Share", term: .publishQueue) {
+                Button { queue.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    .keyboardShortcut("r", modifiers: .command).help("Read the queue again (⌘R)")
                 if queue.running {
-                    ProgressView().controlSize(.small)
-                    Text(queue.label).foregroundStyle(.secondary)
                     Button("Pause") { queue.pause() }
                 } else {
-                    Button("Start uploads") { queue.start() }
-                        .disabled(!queue.jobs.contains { [.queued, .exporting, .uploading, .processing].contains($0.status) })
+                    Button { queue.start() } label: { Label("Start uploads", systemImage: "arrow.up.circle.fill") }
+                        .buttonStyle(.borderedProminent).disabled(!pending)
                 }
             }
-            if let e = queue.error { Text(e).foregroundStyle(.red).textSelection(.enabled) }
-            Table(queue.jobs) {
-                TableColumn("Clip") { Text(URL(fileURLWithPath: $0.sourcePath).lastPathComponent).font(.body.monospaced()) }
-                TableColumn("Platform") { Text($0.platform.label) }.width(80)
-                TableColumn("Title") { Text($0.title.isEmpty ? $0.caption : $0.title).lineLimit(1) }
-                TableColumn("Status") { job in
-                    HStack {
-                        Text(statusText(job.status)).foregroundStyle(color(job.status))
-                        if job.status == .uploading, job.totalBytes > 0 {
-                            ProgressView(value: Double(job.bytesSent), total: Double(job.totalBytes)).frame(width: 80)
+            VStack(alignment: .leading, spacing: DS.s3) {
+                HStack(spacing: DS.s2) {
+                    MetricTile(title: "Waiting or uploading", value: "\(queue.jobs.filter { [.queued, .exporting, .uploading, .processing].contains($0.status) }.count)", systemImage: "clock")
+                    MetricTile(title: "Done", value: "\(queue.jobs.filter { $0.status == .done }.count)", systemImage: "checkmark.circle", state: .ok)
+                    MetricTile(title: "Failed", value: "\(queue.jobs.filter { $0.status == .failed }.count)", systemImage: "xmark.octagon",
+                               state: queue.jobs.contains { $0.status == .failed } ? .error : .neutral)
+                }
+                if queue.running { Card(hoverLift: false) { LiveProgress(label: queue.label.isEmpty ? "Uploading…" : queue.label, done: 0, total: 0) } }
+                if let e = queue.error { Banner(e, state: .error) }
+                Table(queue.jobs) {
+                    TableColumn("Clip") { Text(URL(fileURLWithPath: $0.sourcePath).lastPathComponent).font(.body.monospaced()) }
+                    TableColumn("Platform") { Text($0.platform.label) }.width(80)
+                    TableColumn("Title") { Text($0.title.isEmpty ? $0.caption : $0.title).lineLimit(1) }
+                    TableColumn("Status") { job in
+                        HStack {
+                            StatusChip(statusText(job.status), state: state(job.status))
+                            if job.status == .uploading, job.totalBytes > 0 {
+                                ProgressView(value: Double(job.bytesSent), total: Double(job.totalBytes)).frame(width: 70)
+                            }
                         }
+                    }.width(200)
+                    TableColumn("") { job in
+                        HStack {
+                            if let u = job.url, let url = URL(string: u) { Link("Open", destination: url) }
+                            if job.status == .failed { Button("Retry") { act { try retryJob(id: job.id) } } }
+                            if [.queued, .failed].contains(job.status) { Button("Cancel") { act { try cancelJob(id: job.id) } } }
+                        }
+                        .help(job.error ?? "")
+                    }.width(150)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: DS.radiusCard))
+                .overlay(RoundedRectangle(cornerRadius: DS.radiusCard).stroke(DS.border))
+                .overlay {
+                    if queue.jobs.isEmpty {
+                        EmptyState(icon: "square.and.arrow.up", title: "Nothing queued yet",
+                                   message: "Open Library, pick a clip, then choose Edit & publish. It shows up here while it uploads.")
                     }
-                }.width(170)
-                TableColumn("") { job in
-                    HStack {
-                        if let u = job.url, let url = URL(string: u) { Link("Open", destination: url) }
-                        if job.status == .failed { Button("Retry") { try? retryJob(id: job.id); queue.refresh() } }
-                        if [.queued, .failed].contains(job.status) { Button("Cancel") { try? cancelJob(id: job.id); queue.refresh() } }
-                    }
-                    .help(job.error ?? "")
-                }.width(150)
-            }
-            .overlay {
-                if queue.jobs.isEmpty {
-                    ContentUnavailableView("Nothing queued yet", systemImage: "square.and.arrow.up",
-                        description: Text("Pick a clip in Library, then choose Edit & publish."))
                 }
             }
-            Text("To add a clip: open Library, pick a clip, then choose Edit & publish.")
-                .font(.callout).foregroundStyle(.secondary)
+            .padding(.horizontal, DS.s5).padding(.bottom, DS.s5)
         }
-        .padding()
+        .pageBackground()
         .onAppear { queue.refresh() }
+    }
+
+    private func act(_ work: @escaping @Sendable () throws -> Void) {
+        Task { _ = try? await runCore(work); queue.refresh() }
     }
 
     private func statusText(_ s: PublishJobStatus) -> String {
@@ -103,8 +129,11 @@ struct PublishView: View {
         case .processing: return "Site is processing"; case .done: return "Done"; case .failed: return "Failed"; case .cancelled: return "Cancelled"
         }
     }
-    private func color(_ s: PublishJobStatus) -> Color {
-        switch s { case .done: return .green; case .failed: return .red; case .cancelled: return .secondary; default: return .primary }
+    private func state(_ s: PublishJobStatus) -> StatusState {
+        switch s {
+        case .done: return .ok; case .failed: return .error; case .cancelled: return .neutral
+        case .queued: return .info; default: return .running
+        }
     }
 }
 
@@ -131,11 +160,12 @@ struct EditPublishSheet: View {
     @State private var message: String?
     @State private var signedIn: [PublishPlatform: Bool] = [:]
     @State private var lastExport: String?
+    @State private var hasLocal = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Edit & publish \(item.name)").font(.title2)
-            if !FileManager.default.fileExists(atPath: localFile) {
+            Text("Edit & publish \(item.name)").font(DS.pageTitle)
+            if !hasLocal {
                 ContentUnavailableView {
                     Label("Download the clip first", systemImage: "arrow.down.circle")
                 } description: {
@@ -245,8 +275,10 @@ struct EditPublishSheet: View {
     private func seek(_ s: Double) { player?.seek(to: CMTime(seconds: s, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
 
     private func load() async {
-        for p in PublishPlatform.allCases { signedIn[p] = (try? isSignedIn(platform: p)) ?? false }
-        guard FileManager.default.fileExists(atPath: localFile) else { return }
+        signedIn = (try? await runCore { signedInStates() }) ?? [:]
+        let file = localFile
+        hasLocal = (try? await runCore { FileManager.default.fileExists(atPath: file) }) == true
+        guard hasLocal else { return }
         let path = localFile
         if let i = try? await runCore({ try probe(path: path) }) {
             info = i; end = i.durationS
@@ -259,7 +291,7 @@ struct EditPublishSheet: View {
         busy = "Downloading…"
         let r = ProgressReporter { _, d, t in Task { @MainActor in progress = t > 0 ? Double(d) / Double(t) : 0 } }
         let path = item.path, dest = localFile
-        do { _ = try await runCore { try cam.downloadTo(path: path, destFile: dest, sink: r) } } catch { message = friendlyError(error) }
+        do { _ = try await runCore(qos: .utility) { try cam.downloadTo(path: path, destFile: dest, sink: r) }; Paths.pruneDownloads() } catch { message = friendlyError(error) }
         busy = nil
         await load()
     }
@@ -272,8 +304,8 @@ struct EditPublishSheet: View {
         let r = ProgressReporter { _, d, t in Task { @MainActor in progress = t > 0 ? Double(d) / Double(t) : 0 } }
         let input = localFile, s = start, e = end, cx = cropX
         do {
-            if vertical { try await runCore { try exportVertical(input: input, output: out, startS: s, endS: e, cropX: cx, sink: r) } }
-            else { try await runCore { try exportTrim(input: input, output: out, startS: s, endS: e, sink: r) } }
+            if vertical { try await runCore(qos: .utility) { try exportVertical(input: input, output: out, startS: s, endS: e, cropX: cx, sink: r) } }
+            else { try await runCore(qos: .utility) { try exportTrim(input: input, output: out, startS: s, endS: e, sink: r) } }
             message = "Exported to \(out)"
             lastExport = out
         } catch { message = friendlyError(error) }
@@ -384,7 +416,7 @@ struct PublishAccountsSection: View {
     }
 
     private func refresh() {
-        for p in PublishPlatform.allCases { signedIn[p] = (try? isSignedIn(platform: p)) ?? false }
+        Task { signedIn = (try? await runCore { signedInStates() }) ?? signedIn }
     }
 
     /// Sign-in; with `test`, the outcome is shown as a clear pass or fail line.
@@ -392,7 +424,7 @@ struct PublishAccountsSection: View {
         busy.insert(p); testResult[p] = nil
         defer { busy.remove(p); refresh() }
         do {
-            let s = try beginSignIn(platform: p)
+            let s = try await runCore { try beginSignIn(platform: p) }
             if let url = URL(string: s.authUrl) { NSWorkspace.shared.open(url) }
             status[p] = "Finish signing in in your browser…"
             try await runCore { try completeSignIn(platform: p) }
@@ -407,4 +439,11 @@ struct PublishAccountsSection: View {
             }
         }
     }
+}
+
+/// Which platforms are signed in (Keychain reads; call off the main thread).
+func signedInStates() -> [PublishPlatform: Bool] {
+    var out: [PublishPlatform: Bool] = [:]
+    for p in PublishPlatform.allCases { out[p] = (try? isSignedIn(platform: p)) ?? false }
+    return out
 }

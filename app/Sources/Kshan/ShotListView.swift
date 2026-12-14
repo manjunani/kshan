@@ -18,15 +18,28 @@ final class ShotListModel: ObservableObject {
 
     var current: ShotPlan? { plans.first { $0.id == selected } }
 
+    @Published var hasKey = false
+
     func load() {
-        plans = (try? listPlans()) ?? []
-        if selected == nil { selected = plans.first?.id }
-        refreshMatches()
+        Task {
+            hasKey = (try? await runCore { hasAnthropicKey() }) ?? false
+            plans = (try? await runCore { try listPlans() }) ?? plans
+            if selected == nil || !plans.contains(where: { $0.id == selected }) { selected = plans.first?.id }
+            refreshMatches()
+        }
     }
 
     func refreshMatches() {
         guard let id = selected else { matches = []; return }
-        matches = (try? matchShots(planId: id)) ?? []
+        Task {
+            let m = (try? await runCore { try matchShots(planId: id) }) ?? []
+            if selected == id { matches = m }
+        }
+    }
+
+    func deleteCurrent() {
+        guard let id = selected else { return }
+        Task { _ = try? await runCore { try deletePlan(id: id) }; selected = nil; load() }
     }
 
     func plan() async {
@@ -44,15 +57,17 @@ final class ShotListModel: ObservableObject {
 
     /// Labels every clip on this Mac (downloads and verified local backups) from 3 frames each.
     func labelClips(backups: [LocalBackup]) async {
-        var files: [URL] = ((try? FileManager.default.contentsOfDirectory(at: Paths.downloads, includingPropertiesForKeys: nil)) ?? [])
+        let dir = Paths.downloads
+        var files: [URL] = ((try? await runCore(qos: .background) { try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) }) ?? [])
             .filter { ["mp4", "mov"].contains($0.pathExtension.lowercased()) }
         files += backups.map { URL(fileURLWithPath: $0.localFile) }.filter { $0.pathExtension.lowercased() == "mp4" }
         guard !files.isEmpty else { message = "No clips on this Mac yet. Download or back up clips first."; return }
         busy = "Looking at your clips on this Mac…"
         for (i, url) in files.enumerated() {
             progress = Double(i) / Double(files.count)
-            let labels = await Self.labels(for: url)
-            try? saveClipLabels(clipPath: url.path, labels: labels)
+            let labels = await Task.detached(priority: .background) { await Self.labels(for: url) }.value
+            let path = url.path
+            _ = try? await runCore(qos: .background) { try saveClipLabels(clipPath: path, labels: labels) }
         }
         progress = 1
         busy = nil
@@ -89,7 +104,7 @@ final class ShotListModel: ObservableObject {
         busy = "Joining clips in story order…"; progress = 0
         let r = ProgressReporter { _, d, t in Task { @MainActor in self.progress = t > 0 ? Double(d) / Double(t) : 0 } }
         do {
-            try await runCore { try arrange(planId: id, outputPath: out, sink: r) }
+            try await runCore(qos: .utility) { try arrange(planId: id, outputPath: out, sink: r) }
             message = "Saved \(out)"
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: out)])
         } catch { message = report("arrange", error) }
@@ -102,76 +117,114 @@ struct ShotListView: View {
     @StateObject private var model = ShotListModel()
 
     var body: some View {
-        HSplitView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Shot list").font(.title2.bold())
-                Text("Describe the day or story you want to film. Claude, an AI, suggests a list of shots. Your clips are checked on this Mac only.")
-                    .foregroundStyle(.secondary)
-                TextField("e.g. A morning boat ride on Ooty lake with friends", text: $model.scene, axis: .vertical)
+        VStack(spacing: 0) {
+            PageHeader("Shot list", subtitle: "Describe the day or story you want to film. Claude, an AI, suggests a list of shots. Your clips are checked on this Mac only.",
+                       overline: "Create")
+            HSplitView {
+                ScrollView { left.padding(DS.s5) }
+                    .frame(minWidth: 360, idealWidth: 420, maxHeight: .infinity)
+                Group {
+                    if let plan = model.current { planDetail(plan) }
+                    else {
+                        EmptyState(icon: "film.stack", title: "Plan a story",
+                                   message: "Write what you want to film on the left and press Plan shots. Kshan then checks which shots your clips already cover.")
+                    }
+                }
+                .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+                .background(DS.surface)
+            }
+        }
+        .pageBackground()
+        .onAppear { model.load() }
+    }
+
+    @ViewBuilder private var left: some View {
+        VStack(alignment: .leading, spacing: DS.s3) {
+            Card("New plan", systemImage: "sparkles") {
+                TextField("e.g. A morning boat ride on the lake with friends", text: $model.scene, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(2...4)
                 HStack {
                     Button("Plan shots") { Task { await model.plan() } }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.scene.isEmpty || model.busy != nil || !hasAnthropicKey())
-                    if !hasAnthropicKey() {
-                        Text("Add your Claude key in Settings → AI shot planning").font(.callout).foregroundStyle(.orange)
-                        HelpTip(term: .apiKey)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(model.scene.isEmpty || model.busy != nil || !model.hasKey)
+                        .help("Ask Claude for a shot list (⌘Return)")
+                    Spacer()
+                }
+                if !model.hasKey {
+                    Banner("Add your Claude key in Settings → AI shot planning to plan shots.", state: .warn) { HelpTip(term: .apiKey) }
+                }
+            }
+            if let b = model.busy { LiveProgress(label: b, done: UInt64(model.progress * 1000), total: model.progress > 0 ? 1000 : 0) }
+            if let m = model.message { Banner(m, state: .info) }
+            SectionTitle("Plans", systemImage: "list.bullet.rectangle")
+            if model.plans.isEmpty {
+                EmptyState(icon: "list.bullet.rectangle", title: "No plans yet", message: "Your shot plans appear here.").frame(height: 200)
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(model.plans, id: \.id) { p in
+                        Button { model.selected = p.id; model.refreshMatches() } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.title).font(DS.cardTitle)
+                                Text(p.scene).font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, DS.s2).padding(.vertical, 6)
+                            .background(model.selected == p.id ? DS.accentSoft : .clear, in: RoundedRectangle(cornerRadius: DS.radiusInput))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                if let b = model.busy { ProgressView(b, value: model.progress) }
-                if let m = model.message { Text(m).foregroundStyle(.secondary).textSelection(.enabled) }
-                Text("Plans").font(.headline).padding(.top, 6)
-                List(model.plans, id: \.id, selection: Binding(get: { model.selected }, set: { model.selected = $0; model.refreshMatches() })) { p in
-                    VStack(alignment: .leading) {
-                        Text(p.title).bold()
-                        Text(p.scene).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                    }.tag(p.id)
-                }
-                .overlay { if model.plans.isEmpty { ContentUnavailableView("No plans yet", systemImage: "list.bullet.rectangle") } }
             }
-            .padding().frame(minWidth: 360, idealWidth: 420, maxHeight: .infinity)
+        }
+    }
 
-            Group {
-                if let plan = model.current {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(plan.title).font(.title2.bold())
-                            Spacer()
-                            Button("Check my clips") { Task { await model.labelClips(backups: app.backups) } }.disabled(model.busy != nil)
-                                .help("Looks at the clips on this Mac and matches them to the planned shots")
-                            Button("Arrange") { Task { await model.arrangePlan() } }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(model.busy != nil || !model.matches.contains { $0.clipPath != nil })
-                                .help("Joins the matched clips into one video, in the planned order")
-                            Button(role: .destructive) { try? deletePlan(id: plan.id); model.selected = nil; model.load() } label: { Image(systemName: "trash") }
-                                .help("Delete this plan").accessibilityLabel("Delete this plan")
-                        }
-                        let covered = model.matches.filter { $0.clipPath != nil }.count
-                        Text("\(covered) of \(plan.shots.count) shots covered").foregroundStyle(covered == plan.shots.count ? .green : .orange)
-                        List(plan.shots, id: \.id) { shot in
-                            let m = model.matches.first { $0.shotId == shot.id }
-                            HStack(alignment: .top) {
+    private func planDetail(_ plan: ShotPlan) -> some View {
+        let covered = model.matches.filter { $0.clipPath != nil }.count
+        return VStack(alignment: .leading, spacing: DS.s3) {
+            HStack {
+                Text(plan.title).font(DS.pageTitle)
+                Spacer()
+                Button("Check my clips") { Task { await model.labelClips(backups: app.backups) } }.disabled(model.busy != nil)
+                    .help("Looks at the clips on this Mac and matches them to the planned shots")
+                Button("Arrange") { Task { await model.arrangePlan() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.busy != nil || !model.matches.contains { $0.clipPath != nil })
+                    .help("Joins the matched clips into one video, in the planned order")
+                Button(role: .destructive) { model.deleteCurrent() } label: { Image(systemName: "trash") }
+                    .help("Delete this plan").accessibilityLabel("Delete this plan")
+            }
+            HStack(spacing: DS.s2) {
+                StatusChip("\(covered) of \(plan.shots.count) shots covered", state: covered == plan.shots.count ? .ok : .warn)
+                ProgressView(value: Double(covered), total: Double(max(plan.shots.count, 1))).tint(covered == plan.shots.count ? DS.good : DS.accent)
+                    .frame(maxWidth: 200)
+            }
+            ScrollView {
+                VStack(spacing: DS.s2) {
+                    ForEach(plan.shots, id: \.id) { shot in
+                        let m = model.matches.first { $0.shotId == shot.id }
+                        Card(padding: DS.s3) {
+                            HStack(alignment: .top, spacing: DS.s3) {
                                 Image(systemName: m?.clipPath != nil ? "checkmark.circle.fill" : "circle.dashed")
-                                    .foregroundStyle(m?.clipPath != nil ? .green : .orange).font(.title3)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(shot.id). \(shot.name)").bold()
-                                    Text(shot.purpose).foregroundStyle(.secondary)
-                                    Text("Tip: \(shot.hint)").font(.callout).foregroundStyle(.secondary)
+                                    .foregroundStyle(m?.clipPath != nil ? DS.good : DS.warn).font(.title3)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(shot.id). \(shot.name)").font(DS.cardTitle)
+                                    Text(shot.purpose).foregroundStyle(DS.textMuted)
+                                    Text("Tip: \(shot.hint)").font(DS.meta).foregroundStyle(DS.textMuted)
                                     if let c = m?.clipPath {
-                                        Text(URL(fileURLWithPath: c).lastPathComponent).font(.callout.monospaced()).foregroundStyle(.green)
+                                        StatusChip(URL(fileURLWithPath: c).lastPathComponent, state: .ok, icon: "film")
                                     } else {
-                                        Text("Missing — get this shot before you leave").font(.callout).foregroundStyle(.orange)
+                                        StatusChip("Missing — get this shot before you leave", state: .warn)
                                     }
                                 }
+                                Spacer(minLength: 0)
                             }
                         }
-                    }.padding()
-                } else {
-                    ContentUnavailableView("Plan a story", systemImage: "film.stack")
+                    }
                 }
             }
-            .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onAppear { model.load() }
+        .padding(DS.s5)
     }
 }
