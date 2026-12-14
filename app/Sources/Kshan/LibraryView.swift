@@ -482,31 +482,92 @@ private struct CameraGrid: View {
 }
 
 /// Clips from an SD card or folder source, with the highlight finder in the detail pane.
+/// Click shows a clip; ⌘-click or ⇧-click (or the checkbox) picks several, e.g. to hand them to an agent.
 private struct FolderClipsGrid: View {
     @ObservedObject var model: ImportModel
+    @State private var picked: Set<String> = []
+    @State private var anchor: String?
+    @State private var agentPick: AgentPick?
     private let columns = [GridItem(.adaptive(minimum: 168, maximum: 260), spacing: DS.s3)]
 
+    private var pickedVideos: [ImportedClip] { model.clips.filter { picked.contains($0.path) && $0.kind == .video } }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DS.s3) {
-                if let b = model.busy { LiveProgress(label: b, done: 0, total: 0) }
-                if let m = model.message { Banner(m, state: .error) }
-                if model.clips.isEmpty && model.busy == nil {
-                    EmptyState(icon: "film.stack", title: "No clips found here",
-                               message: "This card or folder has no videos or photos Kshan can read.")
-                        .frame(minHeight: 260)
-                }
-                LazyVGrid(columns: columns, spacing: DS.s3) {
-                    ForEach(model.clips, id: \.path) { c in
-                        ImportTile(clip: c, selected: model.selectedClip == c.path)
-                            .onTapGesture { model.selectedClip = c.path }
-                            .contextMenu {
-                                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: c.path)]) }
+        ZStack(alignment: .bottom) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.s3) {
+                    if let b = model.busy { LiveProgress(label: b, done: 0, total: 0) }
+                    if let m = model.message { Banner(m, state: .error) }
+                    if model.clips.isEmpty && model.busy == nil {
+                        EmptyState(icon: "film.stack", title: "No clips found here",
+                                   message: "This card or folder has no videos or photos Kshan can read.")
+                            .frame(minHeight: 260)
+                    } else if !model.clips.isEmpty {
+                        HStack {
+                            Text("\(model.clips.count) clips").font(DS.cardTitle)
+                            Spacer()
+                            Button(picked.count == model.clips.count ? "Select none" : "Select all") {
+                                picked = picked.count == model.clips.count ? [] : Set(model.clips.map(\.path))
                             }
+                            .help("Pick every clip in this card or folder")
+                        }
+                    }
+                    LazyVGrid(columns: columns, spacing: DS.s3) {
+                        ForEach(model.clips, id: \.path) { c in
+                            ImportTile(clip: c, selected: model.selectedClip == c.path || picked.contains(c.path))
+                                .overlay(alignment: .topTrailing) {
+                                    Button { toggle(c.path) } label: {
+                                        Image(systemName: picked.contains(c.path) ? "checkmark.circle.fill" : "circle")
+                                            .font(.title3).foregroundStyle(picked.contains(c.path) ? DS.accent : .white)
+                                            .shadow(radius: 2)
+                                    }
+                                    .buttonStyle(.borderless).padding(12)
+                                    .help(picked.contains(c.path) ? "Unpick" : "Pick this clip")
+                                }
+                                .onTapGesture { tap(c.path) }
+                                .contextMenu {
+                                    Button(picked.contains(c.path) ? "Unpick" : "Pick") { toggle(c.path) }
+                                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: c.path)]) }
+                                }
+                        }
                     }
                 }
+                .padding(DS.s4)
+                .padding(.bottom, picked.isEmpty ? 0 : 64)
             }
-            .padding(DS.s4)
+            if !picked.isEmpty {
+                ActionBar {
+                    Text("\(picked.count) picked").font(DS.body.monospacedDigit()).foregroundStyle(DS.textMuted)
+                    Button("Clear") { picked = [] }.buttonStyle(.borderless)
+                    Button {
+                        agentPick = AgentPick(clips: pickedVideos.prefix(20).map { AgentClip.folder($0) })
+                    } label: { Label("Edit with an agent (\(pickedVideos.count))…", systemImage: "sparkles") }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(pickedVideos.isEmpty)
+                    .help(pickedVideos.isEmpty ? "Pick at least one video (photos are left out)"
+                                               : "Hand the picked videos to an agent or to Kshan's built-in crew to make one edited video")
+                }
+            }
+        }
+        .onChange(of: model.selectedSource) { _, _ in picked = []; anchor = nil }
+        .sheet(item: $agentPick) { AgentEditSheet(clips: $0.clips) }
+    }
+
+    private func toggle(_ p: String) {
+        if picked.contains(p) { picked.remove(p) } else { picked.insert(p) }
+        anchor = p
+    }
+
+    /// Plain click shows the clip; ⌘-click toggles a pick; ⇧-click picks the range from the last pick.
+    private func tap(_ p: String) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.shift), let a = anchor,
+           let i = model.clips.firstIndex(where: { $0.path == a }), let j = model.clips.firstIndex(where: { $0.path == p }) {
+            for k in min(i, j)...max(i, j) { picked.insert(model.clips[k].path) }
+        } else if flags.contains(.command) {
+            toggle(p)
+        } else {
+            model.selectedClip = p
         }
     }
 }

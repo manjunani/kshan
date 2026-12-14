@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Library, SD cards and folders: pick several clips (checkbox, ⌘-click, ⇧-click or **Select all**)
+  and hand them to an agent in one go with **Edit with an agent (N)…**, the same as for camera clips.
+
 ## [0.1.7] - 2026-12-14
 
 ### Changed
