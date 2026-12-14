@@ -3,7 +3,7 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.8] - 2026-12-14
 
 ### Added
 - Library, SD cards and folders: pick several clips (checkbox, ⌘-click, ⇧-click or **Select all**)

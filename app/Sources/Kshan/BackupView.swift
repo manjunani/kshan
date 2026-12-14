@@ -223,6 +223,7 @@ final class BackupCenter: ObservableObject {
         case .success(let report):
             log("Finished: copied \(report.copied), already safe \(report.skipped), failed \(report.failed)\(report.cancelled ? " (stopped)" : "")",
                 report.failed > 0 ? .warn : .ok)
+            if !report.cancelled && report.copied > 0 { HarnessHooks.backupFinished() }
             // Fresh status, then offer to free space on the camera (or the card).
             let fresh: [ClipBackupStatus] = (try? await runCore(qos: .utility) { () throws -> [ClipBackupStatus] in
                 if let source { return try sourceBackupStatus(sourceId: source) }
