@@ -74,6 +74,11 @@ final class BackupCenter: ObservableObject {
     @Published var summary: BackupSummary?
     // Agent requests
     @Published var deleteRequests: [DeleteRequest] = []
+    // Where clips come from: nil = the camera over USB, else a saved SD card or folder source.
+    @Published var sourceID: String?
+    /// Files of the chosen SD card or folder (paths are absolute).
+    @Published var sourceItems: [MediaItem] = []
+    @Published var sourceError: String?
 
     private var observer: BackupRunObserver?
 
@@ -89,7 +94,34 @@ final class BackupCenter: ObservableObject {
         }
     }
 
+    /// Picks where clips come from (nil = camera). Clears picks, which belong to one source.
+    func choose(source id: String?, camera: Camera?) {
+        guard id != sourceID, !running else { return }
+        sourceID = id
+        picked = []
+        status = [:]; statusLoaded = false
+        sourceItems = []; sourceError = nil
+        loadStatus(camera: camera)
+    }
+
     func loadStatus(camera: Camera?) {
+        if let id = sourceID {
+            Task {
+                do {
+                    let (items, list) = try await runCore(qos: .utility) {
+                        (try sourceBackupItems(sourceId: id), try sourceBackupStatus(sourceId: id))
+                    }
+                    guard sourceID == id else { return }
+                    sourceItems = items; sourceError = nil
+                    status = Dictionary(list.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+                } catch {
+                    guard sourceID == id else { return }
+                    sourceItems = []; status = [:]; sourceError = friendlyError(error)
+                }
+                statusLoaded = true
+            }
+            return
+        }
         guard let camera else { status = [:]; statusLoaded = true; return }
         Task {
             if let list = try? await runCore(qos: .utility, { try clipBackupStatus(camera: camera, paths: nil) }) {
@@ -147,14 +179,20 @@ final class BackupCenter: ObservableObject {
         if activity.count > 60 { activity.removeLast(activity.count - 60) }
     }
 
-    /// Backs up `paths` (nil = every clip that needs it) to the chosen destinations.
-    func start(camera: Camera, paths: [String]?, media: [MediaItem]) async {
+    /// Backs up `paths` (nil = every clip that needs it) to the chosen destinations, from the
+    /// camera or, when `sourceID` is set, from that SD card or folder.
+    func start(camera: Camera?, paths: [String]?, media: [MediaItem]) async {
         guard !running else { return }
+        let source = sourceID
+        guard source != nil || camera != nil else { return }
         let dests = Array(chosen)
         guard !dests.isEmpty else { error = "Pick at least one destination."; return }
         error = nil; planMessage = nil; summary = nil
         do {
-            let plan = try await runCore(qos: .utility) { try backupPlanTo(camera: camera, paths: paths, destinationIds: dests) }
+            let plan = try await runCore(qos: .utility) { () throws -> BackupPlan in
+                if let source { return try backupPlanSource(sourceId: source, paths: paths, destinationIds: dests) }
+                return try backupPlanTo(camera: camera!, paths: paths, destinationIds: dests)
+            }
             guard plan.ok else { planMessage = plan.message; return }
         } catch { self.error = friendlyError(error); return }
 
@@ -169,8 +207,12 @@ final class BackupCenter: ObservableObject {
         let obs = BackupRunObserver { e in Task { @MainActor in BackupCenter.shared.handle(e) } }
         observer = obs
         let result: Result<BackupReport, Error>
-        do { result = .success(try await runCore(qos: .utility) { try runBackupTo(camera: camera, paths: paths, destinationIds: dests, observer: obs) }) }
-        catch { result = .failure(error) }
+        do {
+            result = .success(try await runCore(qos: .utility) { () throws -> BackupReport in
+                if let source { return try runBackupSource(sourceId: source, paths: paths, destinationIds: dests, observer: obs) }
+                return try runBackupTo(camera: camera!, paths: paths, destinationIds: dests, observer: obs)
+            })
+        } catch { result = .failure(error) }
         observer = nil
         running = false; paused = false
 
@@ -181,14 +223,27 @@ final class BackupCenter: ObservableObject {
         case .success(let report):
             log("Finished: copied \(report.copied), already safe \(report.skipped), failed \(report.failed)\(report.cancelled ? " (stopped)" : "")",
                 report.failed > 0 ? .warn : .ok)
-            // Fresh status, then offer to free camera space.
-            let fresh = (try? await runCore(qos: .utility) { try clipBackupStatus(camera: camera, paths: nil) }) ?? []
-            status = Dictionary(fresh.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+            // Fresh status, then offer to free space on the camera (or the card).
+            let fresh: [ClipBackupStatus] = (try? await runCore(qos: .utility) { () throws -> [ClipBackupStatus] in
+                if let source { return try sourceBackupStatus(sourceId: source) }
+                return try clipBackupStatus(camera: camera!, paths: nil)
+            }) ?? []
+            if sourceID == source {
+                status = Dictionary(fresh.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+            }
             let scope = paths.map { Set($0) }
             let candidates = media.filter { scope?.contains($0.path) ?? true }
-            let deletable = (try? await runCore(qos: .utility) { try deletableClips(clips: candidates, destinationIds: dests) }) ?? []
+            let deletable: [String]
+            if source != nil {
+                // Same rule as the core's delete: a checked copy on every destination picked.
+                let safe = Dictionary(fresh.map { ($0.path, Set($0.verifiedDestinationIds)) }, uniquingKeysWith: { a, _ in a })
+                deletable = candidates.map(\.path).filter { p in safe[p].map { Set(dests).isSubset(of: $0) } ?? false }
+            } else {
+                deletable = (try? await runCore(qos: .utility) { try deletableClips(clips: candidates, destinationIds: dests) }) ?? []
+            }
             summary = BackupSummary(report: report, destinationNames: names, deletable: deletable,
-                                    bytes: media.filter { deletable.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes })
+                                    bytes: media.filter { deletable.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes },
+                                    sourceID: source, sourceName: source.flatMap { BackupCenter.sourceName($0) })
         }
         BackupStatusStore.shared.invalidate()
     }
@@ -228,6 +283,34 @@ final class BackupCenter: ObservableObject {
         } catch { self.error = friendlyError(error); return nil }
     }
 
+    /// Moves backed-up files of an SD card or folder to the Trash (on that card); never deletes for good.
+    func trashFromSource(_ id: String, paths: [String]) async -> DeleteReport? {
+        do {
+            let r = try await runCore(qos: .utility) { try deleteSourceFiles(sourceId: id, paths: paths, requireVerified: true) }
+            log("Moved \(r.deleted.count) files to the Trash" + (r.skipped.isEmpty ? "" : ", kept \(r.skipped.count) without a checked copy"), .ok)
+            if sourceID == id { loadStatus(camera: nil) }
+            return r
+        } catch { self.error = friendlyError(error); return nil }
+    }
+
+    /// Backs up files of an SD card or folder from anywhere in the app (e.g. the Library).
+    func backUpFromSource(_ id: String, paths: [String]) async {
+        guard !running else { return }
+        if sourceID != id { choose(source: id, camera: nil) }
+        if chosen.isEmpty {
+            let list = (try? await runCore(qos: .utility) { try listDestinationsWithSpace() }) ?? []
+            destinations = list
+            chosen = Set(list.filter { $0.destination.enabled }.map { $0.destination.id })
+        }
+        let items = (try? await runCore(qos: .utility) { try sourceBackupItems(sourceId: id) }) ?? []
+        await start(camera: nil, paths: paths, media: items)
+        if sourceID == id { sourceItems = items }
+    }
+
+    static func sourceName(_ id: String) -> String? {
+        ImportModel.shared.sources.first { $0.id == id }?.label
+    }
+
     func approve(_ req: DeleteRequest, camera: Camera) async {
         do {
             let r = try await runCore(qos: .utility) { try approveDeleteRequest(camera: camera, id: req.id) }
@@ -248,6 +331,9 @@ struct BackupSummary: Identifiable {
     let destinationNames: [String]
     let deletable: [String]
     let bytes: UInt64
+    /// Set when the clips came from an SD card or folder (Free up then moves files to the Trash).
+    var sourceID: String? = nil
+    var sourceName: String? = nil
 }
 
 // MARK: - Page
@@ -255,6 +341,7 @@ struct BackupSummary: Identifiable {
 struct BackupView: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject private var center = BackupCenter.shared
+    @ObservedObject private var imports = ImportModel.shared
     @State private var adding: AddKind?
     @State private var lastPicked: String?
     @State private var autoOn = false
@@ -288,10 +375,22 @@ struct BackupView: View {
         .pageBackground()
         .overlay(alignment: .bottom) { actionBar }
         .onAppear {
+            imports.load()
+            // No camera: start on the first SD card or folder that is plugged in.
+            if !app.isConnected, center.sourceID == nil, !center.running,
+               let first = imports.sources.first(where: { sourceConnected($0) }) {
+                center.choose(source: first.id, camera: nil)
+            }
             center.refresh(camera: app.camera)
             Task { autoOn = (try? await runCore { autoBackupEnabled() }) ?? false }
         }
-        .onChange(of: app.media.count) { _, _ in center.loadStatus(camera: app.camera) }
+        .onChange(of: imports.sources.count) { _, _ in
+            if !app.isConnected, center.sourceID == nil, !center.running,
+               let first = imports.sources.first(where: { sourceConnected($0) }) {
+                center.choose(source: first.id, camera: nil)
+            }
+        }
+        .onChange(of: app.media.count) { _, _ in if center.sourceID == nil { center.loadStatus(camera: app.camera) } }
         .sheet(item: $adding) { kind in AddDestinationSheet(kind: kind) { center.loadDestinations() } }
         .confirmationDialog("Remove \(removing?.name ?? "this destination") from Kshan?",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -442,17 +541,76 @@ struct BackupView: View {
 
     // MARK: Clips
 
+    // MARK: Source
+
+    /// Clips of the chosen source: the camera's, or the SD card's or folder's (absolute paths).
+    private var media: [MediaItem] { center.sourceID == nil ? app.media : center.sourceItems }
+
+    private var chosenSource: ClipSource? { center.sourceID.flatMap { id in imports.sources.first { $0.id == id } } }
+
+    /// True when clips can be read: the camera is connected, or the card or folder is there.
+    private var available: Bool {
+        if let s = chosenSource { return sourceConnected(s) && center.sourceError == nil }
+        return center.sourceID == nil && app.isConnected
+    }
+
+    private func sourceConnected(_ s: ClipSource) -> Bool {
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: s.path, isDirectory: &dir) && dir.boolValue
+    }
+
+    private func sourceIcon(_ s: ClipSource) -> String { s.path.hasPrefix("/Volumes/") ? "sdcard" : "folder" }
+
+    private var sourcePicker: some View {
+        HStack(spacing: DS.s2) {
+            Text("Back up from").font(DS.cardTitle)
+            Menu {
+                Button { center.choose(source: nil, camera: app.camera) } label: {
+                    Label("Camera (USB)" + (app.isConnected ? "" : " · not connected"), systemImage: "camera")
+                }
+                if !imports.sources.isEmpty { Divider() }
+                ForEach(imports.sources, id: \.id) { s in
+                    Button { center.choose(source: s.id, camera: app.camera) } label: {
+                        Label(s.label + (sourceConnected(s) ? "" : " · not connected"), systemImage: sourceIcon(s))
+                    }
+                }
+            } label: {
+                if let s = chosenSource {
+                    Label(s.label, systemImage: sourceIcon(s))
+                } else {
+                    Label("Camera (USB)", systemImage: "camera")
+                }
+            }
+            .fixedSize()
+            .disabled(center.running)
+            .help("Back up from the camera, or from an SD card, drone card or folder you added in Library")
+            if let s = chosenSource {
+                StatusChip(sourceConnected(s) ? "Connected" : "Not connected", state: sourceConnected(s) ? .ok : .neutral)
+                Text(s.path).font(DS.meta).foregroundStyle(DS.textFaint).lineLimit(1).truncationMode(.middle)
+            } else {
+                StatusChip(app.isConnected ? "Connected" : "Not connected", state: app.isConnected ? .ok : .neutral)
+            }
+        }
+    }
+
     private var clipsSection: some View {
-        let shown = center.visible(app.media)
+        let shown = center.visible(media)
+        let fromSource = center.sourceID != nil
         return VStack(alignment: .leading, spacing: DS.s2) {
+            sourcePicker
             HStack {
-                SectionTitle("Clips on the camera", systemImage: "film.stack")
+                SectionTitle(fromSource ? "Files on the card or folder" : "Clips on the camera", systemImage: "film.stack")
                 Spacer()
                 Button {
                     openFreeUp()
-                } label: { Label("Free up camera space…", systemImage: "sdcard") }
-                .disabled(!app.isConnected || center.running || center.chosen.isEmpty)
-                .help("Delete from the camera the clips that already have a checked copy on every destination you picked")
+                } label: {
+                    Label(fromSource ? "Move backed-up files to the Trash…" : "Free up camera space…",
+                          systemImage: fromSource ? "trash" : "sdcard")
+                }
+                .disabled(!available || center.running || center.chosen.isEmpty)
+                .help(fromSource
+                      ? "Move to the Trash the files that already have a checked copy on every destination you picked. They go to the Trash on that card, so you can still put them back."
+                      : "Delete from the camera the clips that already have a checked copy on every destination you picked")
                 Picker("", selection: $center.filter) {
                     ForEach(BackupCenter.Filter.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -463,13 +621,21 @@ struct BackupView: View {
                 .disabled(shown.isEmpty || center.running)
                 .keyboardShortcut("a", modifiers: .command)
             }
-            if !app.isConnected {
+            if let s = chosenSource, !available {
+                EmptyState(icon: sourceIcon(s), title: "\(s.label) is not connected",
+                           message: center.sourceError ?? "Put the card back in the reader, or plug in the drive with this folder. Its files appear here with their backup status.")
+                    .frame(height: 220)
+            } else if !available {
                 EmptyState(icon: "cable.connector", title: "Connect the camera",
-                           message: "Plug the GoPro in with a USB cable and turn it on. Its clips appear here with their backup status.")
+                           message: imports.sources.isEmpty
+                           ? "Plug the GoPro in with a USB cable and turn it on. Its clips appear here with their backup status. To back up an SD card or a drone's card, add it in Library first."
+                           : "Plug the GoPro in with a USB cable and turn it on, or pick an SD card or folder above.")
                     .frame(height: 220)
             } else if shown.isEmpty {
                 EmptyState(icon: "checkmark.seal", title: center.filter == .notBackedUp ? "Everything is backed up" : "No clips here",
-                           message: center.filter == .notBackedUp ? "Every clip on the camera has a verified copy on the destinations you picked." : nil)
+                           message: center.filter == .notBackedUp
+                           ? (fromSource ? "Every file here has a verified copy on the destinations you picked." : "Every clip on the camera has a verified copy on the destinations you picked.")
+                           : nil)
                     .frame(height: 220)
             } else {
                 VStack(spacing: 0) {
@@ -560,9 +726,9 @@ struct BackupView: View {
     // MARK: Action bar
 
     @ViewBuilder private var actionBar: some View {
-        if app.isConnected && !center.running {
+        if available && !center.running {
             let paths = center.picked.isEmpty ? nil : Array(center.picked)
-            let items = app.media.filter { paths == nil ? !center.isSafe($0.path) : center.picked.contains($0.path) }
+            let items = media.filter { paths == nil ? !center.isSafe($0.path) : center.picked.contains($0.path) }
             let bytes = items.reduce(UInt64(0)) { $0 + $1.sizeBytes }
             let names = center.destinations.filter { center.chosen.contains($0.destination.id) }.map { $0.destination.name }
             ActionBar {
@@ -589,9 +755,14 @@ struct BackupView: View {
     }
 
     private func openFreeUp() {
-        let media = app.media
+        let media = self.media
         let dests = Array(center.chosen)
         let names = center.destinations.filter { center.chosen.contains($0.destination.id) }.map { $0.destination.name }
+        if let s = chosenSource {
+            freeUp = FreeUpList(items: media.filter { center.isSafe($0.path) }, destinationNames: names,
+                                sourceID: s.id, sourceName: s.label)
+            return
+        }
         Task {
             let paths = (try? await runCore(qos: .utility) { try deletableClips(clips: media, destinationIds: dests) }) ?? []
             let set = Set(paths)
@@ -601,8 +772,9 @@ struct BackupView: View {
     }
 
     private func startBackup(_ paths: [String]?) {
-        guard let cam = app.camera else { return }
-        let media = app.media
+        let cam = app.camera
+        guard center.sourceID != nil || cam != nil else { return }
+        let media = self.media
         Task {
             await center.start(camera: cam, paths: paths, media: media)
             center.picked = []
@@ -673,6 +845,15 @@ struct ClipThumb: View {
             else { Image(systemName: "film").foregroundStyle(DS.textFaint) }
         }
         .task(id: item.path) {
+            // SD card and folder files have absolute paths; camera paths look like "100GOPRO/x.MP4".
+            if item.path.hasPrefix("/") {
+                guard item.kind != .other else { return }
+                let key = "file:" + item.path
+                if let hit = Thumbnails.cached(key) { image = hit; return }
+                let path = item.path
+                image = await Thumbnails.load(key: key, limiter: Thumbnails.folderLimiter) { try clipThumbnail(path: path) }
+                return
+            }
             let key = "cam:" + item.path
             if let hit = Thumbnails.cached(key) { image = hit; return }
             guard let cam = app.camera else { return }
@@ -688,6 +869,9 @@ struct FreeUpList: Identifiable {
     let id = UUID()
     let items: [MediaItem]
     let destinationNames: [String]
+    /// Set for an SD card or folder: files are moved to the Trash instead of deleted.
+    var sourceID: String? = nil
+    var sourceName: String? = nil
 }
 
 /// Lists the camera clips that have a checked copy on every chosen destination and deletes the ticked ones.
@@ -701,12 +885,17 @@ struct FreeUpSheet: View {
     @State private var result: String?
 
     private var bytes: UInt64 { list.items.filter { chosen.contains($0.path) }.reduce(0) { $0 + $1.sizeBytes } }
+    private var fromSource: Bool { list.sourceID != nil }
+    private var place: String { list.sourceName ?? "the card" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.s4) {
-            Text("Free up space on the camera").font(DS.pageTitle)
+            Text(fromSource ? "Move backed-up files to the Trash" : "Free up space on the camera").font(DS.pageTitle)
             if list.items.isEmpty {
-                Text("No clip has a checked copy on every destination you picked (\(list.destinationNames.joined(separator: ", "))) yet. Back them up first.")
+                Text("No \(fromSource ? "file" : "clip") has a checked copy on every destination you picked (\(list.destinationNames.joined(separator: ", "))) yet. Back them up first.")
+                    .foregroundStyle(DS.textMuted)
+            } else if fromSource {
+                Text("These \(list.items.count) files from \(place) have a checked copy on \(list.destinationNames.joined(separator: ", ")). They go to the Trash on that card, not deleted for good: you can still put them back until you empty the Trash. The space frees up when you empty it.")
                     .foregroundStyle(DS.textMuted)
             } else {
                 Text("These \(list.items.count) clips have a checked copy on \(list.destinationNames.joined(separator: ", ")), so deleting them from the camera's memory card is safe.")
@@ -735,23 +924,34 @@ struct FreeUpSheet: View {
                 Spacer()
                 Button(result == nil ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
                 if !list.items.isEmpty && result == nil {
-                    Button("Delete \(chosen.count) from camera…", role: .destructive) { confirm = true }
+                    Button(fromSource ? "Move \(chosen.count) to the Trash…" : "Delete \(chosen.count) from camera…", role: .destructive) { confirm = true }
                         .buttonStyle(.borderedProminent).tint(DS.bad)
-                        .disabled(chosen.isEmpty || deleting || app.camera == nil)
+                        .disabled(chosen.isEmpty || deleting || (!fromSource && app.camera == nil))
                 }
             }
         }
         .padding(DS.s5)
         .frame(width: 560)
         .onAppear { chosen = Set(list.items.map(\.path)) }
-        .confirmationDialog("Delete \(chosen.count) clips (\(bytes.gigabytes)) from the camera?", isPresented: $confirm) {
-            Button("Delete \(chosen.count) clips", role: .destructive) { Task { await delete() } }
+        .confirmationDialog(fromSource ? "Move \(chosen.count) files (\(bytes.gigabytes)) to the Trash?" : "Delete \(chosen.count) clips (\(bytes.gigabytes)) from the camera?", isPresented: $confirm) {
+            Button(fromSource ? "Move \(chosen.count) to the Trash" : "Delete \(chosen.count) clips", role: .destructive) { Task { await delete() } }
         } message: {
-            Text("Each one has a checked copy in your backup. The files on the camera's memory card are deleted for good. Kshan skips any clip that has no checked copy.")
+            Text(fromSource
+                 ? "Each one has a checked copy in your backup. They go to the Trash on \(place), so you can still put them back. Kshan skips any file without a checked copy on every destination you switched on."
+                 : "Each one has a checked copy in your backup. The files on the camera's memory card are deleted for good. Kshan skips any clip that has no checked copy.")
         }
     }
 
     private func delete() async {
+        if let id = list.sourceID {
+            deleting = true
+            if let r = await BackupCenter.shared.trashFromSource(id, paths: Array(chosen)) {
+                result = "Moved \(r.deleted.count) files to the Trash." + (r.skipped.isEmpty ? "" : " Kept \(r.skipped.count) without a checked copy.")
+                    + (r.errors.isEmpty ? "" : " " + r.errors.joined(separator: "; "))
+            }
+            deleting = false
+            return
+        }
         guard let cam = app.camera else { return }
         deleting = true
         if let r = await BackupCenter.shared.deleteFromCamera(camera: cam, paths: Array(chosen)) {
@@ -808,8 +1008,10 @@ struct BackupSummarySheet: View {
 
             if !summary.deletable.isEmpty && result == nil {
                 Divider()
-                Text("Free up space on the camera").font(DS.sectionTitle)
-                Text("These clips now have a checked copy on every destination you picked. Deleting them from the camera's memory card is safe.")
+                Text(fromSource ? "Move backed-up files to the Trash" : "Free up space on the camera").font(DS.sectionTitle)
+                Text(fromSource
+                     ? "These files now have a checked copy on every destination you picked. You can move them to the Trash on \(summary.sourceName ?? "the card"); nothing is deleted for good until you empty the Trash."
+                     : "These clips now have a checked copy on every destination you picked. Deleting them from the camera's memory card is safe.")
                     .font(DS.meta).foregroundStyle(DS.textMuted)
                 List(summary.deletable, id: \.self) { p in
                     Toggle(isOn: Binding(get: { chosen.contains(p) }, set: { v in if v { chosen.insert(p) } else { chosen.remove(p) } })) {
@@ -822,26 +1024,38 @@ struct BackupSummarySheet: View {
 
             HStack {
                 Spacer()
-                Button(result == nil && !summary.deletable.isEmpty ? "Keep on camera" : "Done") { dismiss() }
+                Button(result == nil && !summary.deletable.isEmpty ? (fromSource ? "Keep on the card" : "Keep on camera") : "Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 if !summary.deletable.isEmpty && result == nil {
-                    Button("Delete \(chosen.count) from camera…", role: .destructive) { confirm = true }
+                    Button(fromSource ? "Move \(chosen.count) to the Trash…" : "Delete \(chosen.count) from camera…", role: .destructive) { confirm = true }
                         .buttonStyle(.borderedProminent).tint(DS.bad)
-                        .disabled(chosen.isEmpty || deleting || app.camera == nil)
+                        .disabled(chosen.isEmpty || deleting || (!fromSource && app.camera == nil))
                 }
             }
         }
         .padding(DS.s5)
         .frame(width: 560)
         .onAppear { chosen = Set(summary.deletable) }
-        .confirmationDialog("Delete \(chosen.count) clips from the camera?", isPresented: $confirm) {
-            Button("Delete \(chosen.count) clips", role: .destructive) { Task { await delete() } }
+        .confirmationDialog(fromSource ? "Move \(chosen.count) files to the Trash?" : "Delete \(chosen.count) clips from the camera?", isPresented: $confirm) {
+            Button(fromSource ? "Move \(chosen.count) to the Trash" : "Delete \(chosen.count) clips", role: .destructive) { Task { await delete() } }
         } message: {
-            Text("Each one has a checked copy in your backup. The files on the camera's memory card are deleted for good.")
+            Text(fromSource
+                 ? "Each one has a checked copy in your backup. They go to the Trash on that card, so you can still put them back."
+                 : "Each one has a checked copy in your backup. The files on the camera's memory card are deleted for good.")
         }
     }
 
+    private var fromSource: Bool { summary.sourceID != nil }
+
     private func delete() async {
+        if let id = summary.sourceID {
+            deleting = true
+            if let r = await BackupCenter.shared.trashFromSource(id, paths: Array(chosen)) {
+                result = "Moved \(r.deleted.count) files to the Trash." + (r.errors.isEmpty ? "" : " " + r.errors.joined(separator: "; "))
+            }
+            deleting = false
+            return
+        }
         guard let cam = app.camera else { return }
         deleting = true
         if let r = await BackupCenter.shared.deleteFromCamera(camera: cam, paths: Array(chosen)) {

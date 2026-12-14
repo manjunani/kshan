@@ -240,6 +240,13 @@ struct LibraryView: View {
     // MARK: Main area
 
     @ViewBuilder private var mainArea: some View {
+        VStack(spacing: 0) {
+            SDCardOffers { id in source = .folder(id); imports.select(id) }
+            mainContent
+        }
+    }
+
+    @ViewBuilder private var mainContent: some View {
         switch current {
         case .camera: cameraArea
         case .folder: FolderClipsGrid(model: imports)
@@ -484,10 +491,15 @@ private struct CameraGrid: View {
 /// Clips from an SD card or folder source, with the highlight finder in the detail pane.
 /// Click shows a clip; ⌘-click or ⇧-click (or the checkbox) picks several, e.g. to hand them to an agent.
 private struct FolderClipsGrid: View {
+    @EnvironmentObject var app: AppModel
     @ObservedObject var model: ImportModel
+    @ObservedObject private var center = BackupCenter.shared
+    @ObservedObject private var store = BackupStatusStore.shared
     @State private var picked: Set<String> = []
     @State private var anchor: String?
     @State private var agentPick: AgentPick?
+    /// Absolute file path -> destinations with a checked copy, for the selected source.
+    @State private var copies: [String: Set<String>] = [:]
     private let columns = [GridItem(.adaptive(minimum: 168, maximum: 260), spacing: DS.s3)]
 
     private var pickedVideos: [ImportedClip] { model.clips.filter { picked.contains($0.path) && $0.kind == .video } }
@@ -498,6 +510,15 @@ private struct FolderClipsGrid: View {
                 VStack(alignment: .leading, spacing: DS.s3) {
                     if let b = model.busy { LiveProgress(label: b, done: 0, total: 0) }
                     if let m = model.message { Banner(m, state: .error) }
+                    if center.running, center.sourceID == model.selectedSource {
+                        Banner(center.clipCount > 0
+                               ? "Backing up \(min(center.clipIndex + 1, center.clipCount)) of \(center.clipCount) · \(center.currentClip)"
+                               : "Getting the backup ready…", state: .running) {
+                            Button("Stop") { center.cancel() }.buttonStyle(.borderless)
+                        }
+                    } else if let e = center.planMessage ?? center.error, center.sourceID == model.selectedSource {
+                        Banner(e, state: .error)
+                    }
                     if model.clips.isEmpty && model.busy == nil {
                         EmptyState(icon: "film.stack", title: "No clips found here",
                                    message: "This card or folder has no videos or photos Kshan can read.")
@@ -515,6 +536,7 @@ private struct FolderClipsGrid: View {
                     LazyVGrid(columns: columns, spacing: DS.s3) {
                         ForEach(model.clips, id: \.path) { c in
                             ImportTile(clip: c, selected: model.selectedClip == c.path || picked.contains(c.path))
+                                .overlay(alignment: .topLeading) { backupChip(c.path).padding(12) }
                                 .overlay(alignment: .topTrailing) {
                                     Button { toggle(c.path) } label: {
                                         Image(systemName: picked.contains(c.path) ? "checkmark.circle.fill" : "circle")
@@ -527,6 +549,10 @@ private struct FolderClipsGrid: View {
                                 .onTapGesture { tap(c.path) }
                                 .contextMenu {
                                     Button(picked.contains(c.path) ? "Unpick" : "Pick") { toggle(c.path) }
+                                    Button(picked.contains(c.path) && picked.count > 1 ? "Back up \(picked.count) clips" : "Back up") {
+                                        backUp(picked.contains(c.path) ? Array(picked) : [c.path])
+                                    }
+                                    .disabled(center.running || store.required.isEmpty)
                                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: c.path)]) }
                                 }
                         }
@@ -539,6 +565,12 @@ private struct FolderClipsGrid: View {
                 ActionBar {
                     Text("\(picked.count) picked").font(DS.body.monospacedDigit()).foregroundStyle(DS.textMuted)
                     Button("Clear") { picked = [] }.buttonStyle(.borderless)
+                    Divider().frame(height: 18)
+                    Button { backUp(Array(picked)) } label: { Label("Back up (\(picked.count))", systemImage: "externaldrive.badge.plus") }
+                        .keyboardShortcut("b", modifiers: .command)
+                        .disabled(center.running || store.required.isEmpty)
+                        .help(store.required.isEmpty ? "Switch on a destination on the Backup screen first"
+                                                     : "Copy the picked files to your backup destinations (⌘B)")
                     Button {
                         agentPick = AgentPick(clips: pickedVideos.prefix(20).map { AgentClip.folder($0) })
                     } label: { Label("Edit with an agent (\(pickedVideos.count))…", systemImage: "sparkles") }
@@ -550,7 +582,43 @@ private struct FolderClipsGrid: View {
             }
         }
         .onChange(of: model.selectedSource) { _, _ in picked = []; anchor = nil }
+        .onAppear { if !store.loaded { store.invalidate() } }
+        .task(id: "\(model.selectedSource ?? "")|\(model.clips.count)|\(center.running)|\(store.required)") { await loadCopies() }
         .sheet(item: $agentPick) { AgentEditSheet(clips: $0.clips) }
+        .sheet(item: $center.summary) { s in BackupSummarySheet(summary: s).environmentObject(app) }
+    }
+
+    /// Backup status of the selected source's files (same rule as camera clips).
+    private func loadCopies() async {
+        guard let id = model.selectedSource, !model.clips.isEmpty, !center.running else { return }
+        let list = (try? await runCore(qos: .utility) { try sourceBackupStatus(sourceId: id) }) ?? []
+        guard model.selectedSource == id else { return }
+        copies = Dictionary(list.map { ($0.path, Set($0.verifiedDestinationIds)) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// "Backed up" when every switched-on destination has a checked copy, else "On k of n" or "Not backed up".
+    @ViewBuilder private func backupChip(_ path: String) -> some View {
+        let need = Set(store.required)
+        let have = (copies[path] ?? []).intersection(need).count
+        if !need.isEmpty {
+            if have == need.count {
+                StatusChip("Backed up", state: .ok, icon: "checkmark.seal.fill")
+            } else if have > 0 {
+                StatusChip("On \(have) of \(need.count)", state: .warn)
+            } else {
+                StatusChip("Not backed up", state: .neutral)
+            }
+        }
+    }
+
+    private func backUp(_ paths: [String]) {
+        guard let id = model.selectedSource, !paths.isEmpty else { return }
+        Task {
+            await center.backUpFromSource(id, paths: paths)
+            picked = []
+            await loadCopies()
+            app.loadBackups()
+        }
     }
 
     private func toggle(_ p: String) {
