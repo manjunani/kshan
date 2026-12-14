@@ -4370,7 +4370,7 @@ public struct HarnessRules: Equatable, Hashable {
      */
     public var defaultRules: AgentRules
     /**
-     * Rules for one agent each; they replace the rules for everyone for that agent.
+     * Rules for one agent each; they only add restrictions on top of the rules for everyone.
      */
     public var agents: [AgentRules]
 
@@ -4381,7 +4381,7 @@ public struct HarnessRules: Equatable, Hashable {
          * Rules for every agent and recipe without its own set.
          */defaultRules: AgentRules, 
         /**
-         * Rules for one agent each; they replace the rules for everyone for that agent.
+         * Rules for one agent each; they only add restrictions on top of the rules for everyone.
          */agents: [AgentRules]) {
         self.defaultRules = defaultRules
         self.agents = agents
@@ -11495,7 +11495,8 @@ public func saveClipLabels(clipPath: String, labels: [String])throws   {try rust
 }
 }
 /**
- * Saves a folder as a source. Adding the same folder again updates its label.
+ * Saves a folder as a source. The path is stored with symlinks resolved; a folder that is
+ * already a source is refused ("already added") and nothing changes.
  */
 public func addSource(path: String, label: String)throws  -> ClipSource  {
     return try  FfiConverterTypeClipSource_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
@@ -11892,7 +11893,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_save_clip_labels() != 59522) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_camhub_core_checksum_func_add_source() != 11654) {
+    if (uniffi_camhub_core_checksum_func_add_source() != 33193) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_camhub_core_checksum_func_list_sources() != 26220) {
