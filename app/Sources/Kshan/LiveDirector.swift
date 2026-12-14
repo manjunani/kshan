@@ -32,6 +32,7 @@ final class RehearsalModel: ObservableObject {
     private var videoPath = ""
     private var audioURL: URL?
     private var visionBusy = false
+    private var decoding = false
     /// "gopro" or the uniqueID of a Mac camera (built-in, USB webcam, camera in webcam mode).
     @Published var sourceID = "gopro"
     let macCameras = MacCameraSource.devices()
@@ -96,7 +97,7 @@ final class RehearsalModel: ObservableObject {
         do { try await runCore { try vf.start(camera: camera) } }
         catch { status = report("director", error); return }
         viewfinder = vf
-        do { try startAudio() } catch { status = report("director audio", error); vf.stop(); viewfinder = nil; return }
+        do { try startAudio() } catch { status = report("director audio", error); Task.detached { vf.stop() }; viewfinder = nil; return }
         engine.reset()
         start = Date(); elapsed = 0; running = true; cuesSpoken = []; words = 0
         status = "Rehearsing. Talk to the lens."
@@ -139,31 +140,40 @@ final class RehearsalModel: ObservableObject {
     private func tick() {
         guard running else { return }
         elapsed = Date().timeIntervalSince(start)
-        var img: NSImage?
-        if let vf = viewfinder, let data = vf.latestFrame() { img = NSImage(data: data) }
-        else if let m = mac, let cg = m.latestFrame() { img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)) }
-        if let img {
-            frame = img
-            if Date().timeIntervalSince(lastFaceCheck) > 0.25, !visionBusy,
-               let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-                lastFaceCheck = Date(); visionBusy = true
-                let t = elapsed
-                Task.detached(priority: .userInitiated) {
-                    let req = VNDetectFaceRectanglesRequest()
-                    try? VNImageRequestHandler(cgImage: cg).perform([req])
-                    let face = req.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width })
-                    let present = face != nil
-                    let looking = face.map { abs($0.yaw?.doubleValue ?? 1) < 0.35 && abs($0.pitch?.doubleValue ?? 1) < 0.35 } ?? false
-                    await MainActor.run {
-                        self.visionBusy = false
-                        self.faceState = !present ? "No face" : (looking ? "Looking at lens" : "Looking away")
-                        self.speak(self.engine.face(tS: t, present: present, lookingAtLens: looking))
-                    }
-                }
+        speak(engine.tick(tS: elapsed, targetS: targetS))
+        if elapsed >= targetS + 10 { Task { await finish() }; return }
+        // Frame fetch and decode run off the main thread; skip a tick while the last one is busy.
+        guard !decoding else { return }
+        decoding = true
+        let vf = viewfinder, m = mac
+        Task {
+            let cg: CGImage? = try? await runCore {
+                if let vf { return vf.latestFrame().flatMap(decodeFrame) }
+                return m?.latestFrame()
+            }
+            decoding = false
+            guard running, let cg = cg ?? nil else { return }
+            frame = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            checkFace(cg)
+        }
+    }
+
+    private func checkFace(_ cg: CGImage) {
+        guard Date().timeIntervalSince(lastFaceCheck) > 0.25, !visionBusy else { return }
+        lastFaceCheck = Date(); visionBusy = true
+        let t = elapsed
+        DispatchQueue.global(qos: .userInitiated).async {
+            let req = VNDetectFaceRectanglesRequest()
+            try? VNImageRequestHandler(cgImage: cg).perform([req])
+            let face = req.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width })
+            let present = face != nil
+            let looking = face.map { abs($0.yaw?.doubleValue ?? 1) < 0.35 && abs($0.pitch?.doubleValue ?? 1) < 0.35 } ?? false
+            Task { @MainActor in
+                self.visionBusy = false
+                self.faceState = !present ? "No face" : (looking ? "Looking at lens" : "Looking away")
+                self.speak(self.engine.face(tS: t, present: present, lookingAtLens: looking))
             }
         }
-        speak(engine.tick(tS: elapsed, targetS: targetS))
-        if elapsed >= targetS + 10 { Task { await finish() } }
     }
 
     private func speak(_ cues: [Cue]) {
@@ -190,8 +200,10 @@ final class RehearsalModel: ObservableObject {
         audioEngine.stop()
         request?.endAudio(); recognitionTask?.cancel()
         audioFile = nil
-        viewfinder?.stop(); viewfinder = nil
+        let vf = viewfinder; viewfinder = nil
         status = "Saving the take…"
+        // Stopping ffmpeg waits for it to exit; never on the main thread.
+        _ = try? await runCore { vf?.stop() }
         let out = Paths.downloads.appendingPathComponent("rehearsal-\(Int(Date().timeIntervalSince1970)).mp4")
         let v = videoPath, a = audioURL?.path ?? "", o = out.path
         do {
@@ -200,7 +212,13 @@ final class RehearsalModel: ObservableObject {
             if let au = audioURL { try? FileManager.default.removeItem(at: au) }
             finishedTake = out
             status = "Take saved. Analysing…"
-        } catch { status = report("director save", error) }
+        } catch {
+            status = report("director save", error)
+            // Do not leave the raw video and audio parts behind.
+            try? FileManager.default.removeItem(atPath: v)
+            if let au = audioURL { try? FileManager.default.removeItem(at: au) }
+            try? FileManager.default.removeItem(atPath: o)
+        }
     }
 
     func cancel() {
@@ -209,7 +227,8 @@ final class RehearsalModel: ObservableObject {
         mac?.stop { _ in }; mac = nil
         if audioEngine.isRunning { audioEngine.inputNode.removeTap(onBus: 0); audioEngine.stop() }
         request?.endAudio(); recognitionTask?.cancel()
-        viewfinder?.stop(); viewfinder = nil
+        let vf = viewfinder; viewfinder = nil
+        Task.detached { vf?.stop() }
     }
 }
 

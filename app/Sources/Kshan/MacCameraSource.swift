@@ -17,13 +17,15 @@ final class MacCameraSource: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     private let movieOut = AVCaptureMovieFileOutput()
     private let queue = DispatchQueue(label: "kshan.maccamera")
     private let lock = NSLock()
-    private var latest: CGImage?
+    /// Newest camera frame, kept as a pixel buffer; turned into an image only when asked.
+    private var latestBuffer: CVPixelBuffer?
+    private let ciContext = CIContext(options: [.cacheIntermediates: false])
     private var finished: ((URL?) -> Void)?
     var onAudio: ((CMSampleBuffer) -> Void)?
 
     func start(device: AVCaptureDevice) throws {
         session.beginConfiguration()
-        session.sessionPreset = .high
+        session.sessionPreset = session.canSetSessionPreset(.hd1280x720) ? .hd1280x720 : .high
         session.addInput(try AVCaptureDeviceInput(device: device))
         if let mic = AVCaptureDevice.default(for: .audio) { session.addInput(try AVCaptureDeviceInput(device: mic)) }
         videoOut.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
@@ -32,25 +34,30 @@ final class MacCameraSource: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         audioOut.setSampleBufferDelegate(self, queue: queue)
         for o in [videoOut, audioOut, movieOut] as [AVCaptureOutput] where session.canAddOutput(o) { session.addOutput(o) }
         session.commitConfiguration()
-        session.startRunning()
+        let session = self.session
+        queue.async { session.startRunning() }
     }
 
     func startRecording(to url: URL) { movieOut.startRecording(to: url, recordingDelegate: self) }
 
     func stop(completion: @escaping (URL?) -> Void) {
         if movieOut.isRecording { finished = completion; movieOut.stopRecording() } else { completion(nil) }
-        session.stopRunning()
+        let session = self.session
+        queue.async { session.stopRunning() }
     }
 
-    func latestFrame() -> CGImage? { lock.lock(); defer { lock.unlock() }; return latest }
+    /// Converts the newest frame to an image. Call it off the main thread.
+    func latestFrame() -> CGImage? {
+        lock.lock(); let px = latestBuffer; lock.unlock()
+        guard let px else { return nil }
+        let ci = CIImage(cvPixelBuffer: px)
+        return ciContext.createCGImage(ci, from: ci.extent)
+    }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from c: AVCaptureConnection) {
         if output === audioOut { onAudio?(sb); return }
         guard let px = CMSampleBufferGetImageBuffer(sb) else { return }
-        let ci = CIImage(cvPixelBuffer: px)
-        if let cg = CIContext(options: nil).createCGImage(ci, from: ci.extent) {
-            lock.lock(); latest = cg; lock.unlock()
-        }
+        lock.lock(); latestBuffer = px; lock.unlock()
     }
 
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo url: URL, from: [AVCaptureConnection], error: Error?) {
