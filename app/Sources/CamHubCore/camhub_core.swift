@@ -1690,6 +1690,216 @@ public func FfiConverterTypeDirectorEngine_lift(_ handle: UInt64) throws -> Dire
 
 
 /**
+ * Posts macOS notifications for recipes; the app implements it.
+ */
+public protocol HarnessNotifier: AnyObject, Sendable {
+    
+    func notify(title: String, body: String) 
+    
+}
+/**
+ * Posts macOS notifications for recipes; the app implements it.
+ */
+open class HarnessNotifierImpl: HarnessNotifier, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_camhub_core_fn_clone_harnessnotifier(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_camhub_core_fn_free_harnessnotifier(handle, $0) }
+    }
+
+    
+
+    
+open func notify(title: String, body: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_method_harnessnotifier_notify(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(title),
+        FfiConverterString.lower(body),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceHarnessNotifier {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceHarnessNotifier = UniffiVTableCallbackInterfaceHarnessNotifier(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypeHarnessNotifier.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface HarnessNotifier: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypeHarnessNotifier.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface HarnessNotifier: handle missing in uniffiClone")
+            }
+        },
+        notify: { (
+            uniffiHandle: UInt64,
+            title: RustBuffer,
+            body: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let title = title
+            nonisolated(unsafe) let body = body
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeHarnessNotifier.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.notify(
+                     title: try FfiConverterString.lift(title),
+                     body: try FfiConverterString.lift(body)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceHarnessNotifier> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceHarnessNotifier>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitHarnessNotifier() {
+    uniffi_camhub_core_fn_init_callback_vtable_harnessnotifier(UniffiCallbackInterfaceHarnessNotifier.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHarnessNotifier: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<HarnessNotifier>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = HarnessNotifier
+
+    public static func lift(_ handle: UInt64) throws -> HarnessNotifier {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return HarnessNotifierImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: HarnessNotifier) -> UInt64 {
+         if let rustImpl = value as? HarnessNotifierImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HarnessNotifier {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: HarnessNotifier, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHarnessNotifier_lift(_ handle: UInt64) throws -> HarnessNotifier {
+    return try FfiConverterTypeHarnessNotifier.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHarnessNotifier_lower(_ value: HarnessNotifier) -> UInt64 {
+    return FfiConverterTypeHarnessNotifier.lower(value)
+}
+
+
+
+
+
+
+/**
  * One live session: from Go Live to Stop.
  */
 public protocol LiveSessionProtocol: AnyObject, Sendable {
@@ -2413,6 +2623,78 @@ public func FfiConverterTypeAgentLinkSettings_lift(_ buf: RustBuffer) throws -> 
 #endif
 @Sendable public func FfiConverterTypeAgentLinkSettings_lower(_ value: AgentLinkSettings) -> RustBuffer {
     return FfiConverterTypeAgentLinkSettings.lower(value)
+}
+
+
+public struct AgentRules: Equatable, Hashable {
+    /**
+     * Agent name as the agent reports it (without "(self-reported)"), or "Recipe: <name>".
+     * Empty for the rules that apply to everyone.
+     */
+    public var agent: String
+    /**
+     * One rule per tool. In a per-agent set, a tool left out follows the rules for everyone.
+     */
+    public var tools: [ToolRule]
+    public var limits: RuleLimits
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Agent name as the agent reports it (without "(self-reported)"), or "Recipe: <name>".
+         * Empty for the rules that apply to everyone.
+         */agent: String, 
+        /**
+         * One rule per tool. In a per-agent set, a tool left out follows the rules for everyone.
+         */tools: [ToolRule], limits: RuleLimits) {
+        self.agent = agent
+        self.tools = tools
+        self.limits = limits
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AgentRules: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAgentRules: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AgentRules {
+        return
+            try AgentRules(
+                agent: FfiConverterString.read(from: &buf), 
+                tools: FfiConverterSequenceTypeToolRule.read(from: &buf), 
+                limits: FfiConverterTypeRuleLimits.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AgentRules, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.agent, into: &buf)
+        FfiConverterSequenceTypeToolRule.write(value.tools, into: &buf)
+        FfiConverterTypeRuleLimits.write(value.limits, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAgentRules_lift(_ buf: RustBuffer) throws -> AgentRules {
+    return try FfiConverterTypeAgentRules.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAgentRules_lower(_ value: AgentRules) -> RustBuffer {
+    return FfiConverterTypeAgentRules.lower(value)
 }
 
 
@@ -4082,6 +4364,159 @@ public func FfiConverterTypeFlightSample_lift(_ buf: RustBuffer) throws -> Fligh
 }
 
 
+public struct HarnessRules: Equatable, Hashable {
+    /**
+     * Rules for every agent and recipe without its own set.
+     */
+    public var defaultRules: AgentRules
+    /**
+     * Rules for one agent each; they replace the rules for everyone for that agent.
+     */
+    public var agents: [AgentRules]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Rules for every agent and recipe without its own set.
+         */defaultRules: AgentRules, 
+        /**
+         * Rules for one agent each; they replace the rules for everyone for that agent.
+         */agents: [AgentRules]) {
+        self.defaultRules = defaultRules
+        self.agents = agents
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HarnessRules: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHarnessRules: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HarnessRules {
+        return
+            try HarnessRules(
+                defaultRules: FfiConverterTypeAgentRules.read(from: &buf), 
+                agents: FfiConverterSequenceTypeAgentRules.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HarnessRules, into buf: inout [UInt8]) {
+        FfiConverterTypeAgentRules.write(value.defaultRules, into: &buf)
+        FfiConverterSequenceTypeAgentRules.write(value.agents, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHarnessRules_lift(_ buf: RustBuffer) throws -> HarnessRules {
+    return try FfiConverterTypeHarnessRules.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHarnessRules_lower(_ value: HarnessRules) -> RustBuffer {
+    return FfiConverterTypeHarnessRules.lower(value)
+}
+
+
+/**
+ * What a tool does, for the rules screen.
+ */
+public struct HarnessTool: Equatable, Hashable {
+    public var tool: String
+    /**
+     * Plain words, for example "Record a clip".
+     */
+    public var label: String
+    /**
+     * "read" (looks only), "action" (changes or creates something) or "delete".
+     */
+    public var kind: String
+    public var defaultMode: RuleMode
+    /**
+     * A fixed protection shown under the picker, when there is one.
+     */
+    public var note: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(tool: String, 
+        /**
+         * Plain words, for example "Record a clip".
+         */label: String, 
+        /**
+         * "read" (looks only), "action" (changes or creates something) or "delete".
+         */kind: String, defaultMode: RuleMode, 
+        /**
+         * A fixed protection shown under the picker, when there is one.
+         */note: String?) {
+        self.tool = tool
+        self.label = label
+        self.kind = kind
+        self.defaultMode = defaultMode
+        self.note = note
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HarnessTool: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHarnessTool: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HarnessTool {
+        return
+            try HarnessTool(
+                tool: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                defaultMode: FfiConverterTypeRuleMode.read(from: &buf), 
+                note: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HarnessTool, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.tool, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterTypeRuleMode.write(value.defaultMode, into: &buf)
+        FfiConverterOptionString.write(value.note, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHarnessTool_lift(_ buf: RustBuffer) throws -> HarnessTool {
+    return try FfiConverterTypeHarnessTool.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHarnessTool_lower(_ value: HarnessTool) -> RustBuffer {
+    return FfiConverterTypeHarnessTool.lower(value)
+}
+
+
 public struct Highlight: Equatable, Hashable {
     public var startS: Double
     public var endS: Double
@@ -5622,6 +6057,102 @@ public func FfiConverterTypePublishTarget_lift(_ buf: RustBuffer) throws -> Publ
 }
 
 
+public struct Recipe: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var enabled: Bool
+    public var when: RecipeTrigger
+    public var then: [RecipeStep]
+    /**
+     * Unix seconds of the last run.
+     */
+    public var lastRun: Int64?
+    /**
+     * What the last run did, in plain words.
+     */
+    public var lastResult: String?
+    /**
+     * True while it runs (filled in by the app's engine; not stored).
+     */
+    public var running: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, enabled: Bool, when: RecipeTrigger, then: [RecipeStep], 
+        /**
+         * Unix seconds of the last run.
+         */lastRun: Int64?, 
+        /**
+         * What the last run did, in plain words.
+         */lastResult: String?, 
+        /**
+         * True while it runs (filled in by the app's engine; not stored).
+         */running: Bool) {
+        self.id = id
+        self.name = name
+        self.enabled = enabled
+        self.when = when
+        self.then = then
+        self.lastRun = lastRun
+        self.lastResult = lastResult
+        self.running = running
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Recipe: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecipe: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Recipe {
+        return
+            try Recipe(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                enabled: FfiConverterBool.read(from: &buf), 
+                when: FfiConverterTypeRecipeTrigger.read(from: &buf), 
+                then: FfiConverterSequenceTypeRecipeStep.read(from: &buf), 
+                lastRun: FfiConverterOptionInt64.read(from: &buf), 
+                lastResult: FfiConverterOptionString.read(from: &buf), 
+                running: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Recipe, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterBool.write(value.enabled, into: &buf)
+        FfiConverterTypeRecipeTrigger.write(value.when, into: &buf)
+        FfiConverterSequenceTypeRecipeStep.write(value.then, into: &buf)
+        FfiConverterOptionInt64.write(value.lastRun, into: &buf)
+        FfiConverterOptionString.write(value.lastResult, into: &buf)
+        FfiConverterBool.write(value.running, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecipe_lift(_ buf: RustBuffer) throws -> Recipe {
+    return try FfiConverterTypeRecipe.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRecipe_lower(_ value: Recipe) -> RustBuffer {
+    return FfiConverterTypeRecipe.lower(value)
+}
+
+
 /**
  * Recording state for the Camera screen.
  */
@@ -5754,6 +6285,88 @@ public func FfiConverterTypeReelPart_lift(_ buf: RustBuffer) throws -> ReelPart 
 #endif
 @Sendable public func FfiConverterTypeReelPart_lower(_ value: ReelPart) -> RustBuffer {
     return FfiConverterTypeReelPart.lower(value)
+}
+
+
+public struct RuleLimits: Equatable, Hashable {
+    /**
+     * Most GB copied by backups plus rendered by edits and exports per day; None: no limit.
+     */
+    public var maxGbPerDay: Double?
+    /**
+     * Quiet hours in minutes after local midnight (0-1439). Both set: no actions from start to
+     * end (may cross midnight). Reading stays allowed.
+     */
+    public var quietStartMinute: UInt32?
+    public var quietEndMinute: UInt32?
+    /**
+     * Backup destinations backups may use; None: every switched-on destination.
+     */
+    public var allowedDestinationIds: [String]?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Most GB copied by backups plus rendered by edits and exports per day; None: no limit.
+         */maxGbPerDay: Double?, 
+        /**
+         * Quiet hours in minutes after local midnight (0-1439). Both set: no actions from start to
+         * end (may cross midnight). Reading stays allowed.
+         */quietStartMinute: UInt32?, quietEndMinute: UInt32?, 
+        /**
+         * Backup destinations backups may use; None: every switched-on destination.
+         */allowedDestinationIds: [String]?) {
+        self.maxGbPerDay = maxGbPerDay
+        self.quietStartMinute = quietStartMinute
+        self.quietEndMinute = quietEndMinute
+        self.allowedDestinationIds = allowedDestinationIds
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RuleLimits: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRuleLimits: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RuleLimits {
+        return
+            try RuleLimits(
+                maxGbPerDay: FfiConverterOptionDouble.read(from: &buf), 
+                quietStartMinute: FfiConverterOptionUInt32.read(from: &buf), 
+                quietEndMinute: FfiConverterOptionUInt32.read(from: &buf), 
+                allowedDestinationIds: FfiConverterOptionSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RuleLimits, into buf: inout [UInt8]) {
+        FfiConverterOptionDouble.write(value.maxGbPerDay, into: &buf)
+        FfiConverterOptionUInt32.write(value.quietStartMinute, into: &buf)
+        FfiConverterOptionUInt32.write(value.quietEndMinute, into: &buf)
+        FfiConverterOptionSequenceString.write(value.allowedDestinationIds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRuleLimits_lift(_ buf: RustBuffer) throws -> RuleLimits {
+    return try FfiConverterTypeRuleLimits.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRuleLimits_lower(_ value: RuleLimits) -> RustBuffer {
+    return FfiConverterTypeRuleLimits.lower(value)
 }
 
 
@@ -6539,6 +7152,174 @@ public func FfiConverterTypeTimedWord_lift(_ buf: RustBuffer) throws -> TimedWor
 #endif
 @Sendable public func FfiConverterTypeTimedWord_lower(_ value: TimedWord) -> RustBuffer {
     return FfiConverterTypeTimedWord.lower(value)
+}
+
+
+public struct TimelineEntry: Equatable, Hashable {
+    /**
+     * Unique across sources, for example "audit:12" or "job:vj-...:created".
+     */
+    public var id: String
+    /**
+     * Unix seconds.
+     */
+    public var time: Int64
+    /**
+     * "You", an agent's name (self-reported) or "Recipe: <name>".
+     */
+    public var who: String
+    /**
+     * "you", "agent" or "recipe" (for the filters).
+     */
+    public var whoKind: String
+    public var what: String
+    public var result: String
+    /**
+     * What Undo would do, or why there is no undo (for example for deletes).
+     */
+    public var undoHint: String?
+    /**
+     * Pass to `harness_undo`; None when there is nothing to undo.
+     */
+    public var undoToken: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Unique across sources, for example "audit:12" or "job:vj-...:created".
+         */id: String, 
+        /**
+         * Unix seconds.
+         */time: Int64, 
+        /**
+         * "You", an agent's name (self-reported) or "Recipe: <name>".
+         */who: String, 
+        /**
+         * "you", "agent" or "recipe" (for the filters).
+         */whoKind: String, what: String, result: String, 
+        /**
+         * What Undo would do, or why there is no undo (for example for deletes).
+         */undoHint: String?, 
+        /**
+         * Pass to `harness_undo`; None when there is nothing to undo.
+         */undoToken: String?) {
+        self.id = id
+        self.time = time
+        self.who = who
+        self.whoKind = whoKind
+        self.what = what
+        self.result = result
+        self.undoHint = undoHint
+        self.undoToken = undoToken
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TimelineEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTimelineEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TimelineEntry {
+        return
+            try TimelineEntry(
+                id: FfiConverterString.read(from: &buf), 
+                time: FfiConverterInt64.read(from: &buf), 
+                who: FfiConverterString.read(from: &buf), 
+                whoKind: FfiConverterString.read(from: &buf), 
+                what: FfiConverterString.read(from: &buf), 
+                result: FfiConverterString.read(from: &buf), 
+                undoHint: FfiConverterOptionString.read(from: &buf), 
+                undoToken: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TimelineEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterInt64.write(value.time, into: &buf)
+        FfiConverterString.write(value.who, into: &buf)
+        FfiConverterString.write(value.whoKind, into: &buf)
+        FfiConverterString.write(value.what, into: &buf)
+        FfiConverterString.write(value.result, into: &buf)
+        FfiConverterOptionString.write(value.undoHint, into: &buf)
+        FfiConverterOptionString.write(value.undoToken, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTimelineEntry_lift(_ buf: RustBuffer) throws -> TimelineEntry {
+    return try FfiConverterTypeTimelineEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTimelineEntry_lower(_ value: TimelineEntry) -> RustBuffer {
+    return FfiConverterTypeTimelineEntry.lower(value)
+}
+
+
+public struct ToolRule: Equatable, Hashable {
+    public var tool: String
+    public var mode: RuleMode
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(tool: String, mode: RuleMode) {
+        self.tool = tool
+        self.mode = mode
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ToolRule: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeToolRule: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ToolRule {
+        return
+            try ToolRule(
+                tool: FfiConverterString.read(from: &buf), 
+                mode: FfiConverterTypeRuleMode.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ToolRule, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.tool, into: &buf)
+        FfiConverterTypeRuleMode.write(value.mode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeToolRule_lift(_ buf: RustBuffer) throws -> ToolRule {
+    return try FfiConverterTypeToolRule.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeToolRule_lower(_ value: ToolRule) -> RustBuffer {
+    return FfiConverterTypeToolRule.lower(value)
 }
 
 
@@ -7876,6 +8657,308 @@ public func FfiConverterTypePublishPrivacy_lift(_ buf: RustBuffer) throws -> Pub
 }
 
 
+
+
+public enum RecipeStep: Equatable, Hashable {
+    
+    /**
+     * Back up new clips to the switched-on destinations (the rules may narrow them).
+     */
+    case backUp
+    /**
+     * Find the best moments in the clips of the event (else the newest backed-up clips).
+     */
+    case findHighlights
+    /**
+     * Start a video job with these clips. Kshan's built-in crew drafts it when a Claude key is
+     * set; otherwise the job waits for a connected agent.
+     */
+    case startVideoJob(prompt: String, aspect: String
+    )
+    /**
+     * A macOS notification.
+     */
+    case notifyMe(message: String
+    )
+    /**
+     * A notification when clips on the camera have no backup yet.
+     */
+    case remindNotBackedUp
+    /**
+     * A notification naming clips that are safely backed up and could be removed. Never deletes.
+     */
+    case suggestFreeSpace
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RecipeStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecipeStep: FfiConverterRustBuffer {
+    typealias SwiftType = RecipeStep
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecipeStep {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .backUp
+        
+        case 2: return .findHighlights
+        
+        case 3: return .startVideoJob(prompt: try FfiConverterString.read(from: &buf), aspect: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .notifyMe(message: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .remindNotBackedUp
+        
+        case 6: return .suggestFreeSpace
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RecipeStep, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .backUp:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .findHighlights:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .startVideoJob(prompt,aspect):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(prompt, into: &buf)
+            FfiConverterString.write(aspect, into: &buf)
+            
+        
+        case let .notifyMe(message):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(message, into: &buf)
+            
+        
+        case .remindNotBackedUp:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .suggestFreeSpace:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecipeStep_lift(_ buf: RustBuffer) throws -> RecipeStep {
+    return try FfiConverterTypeRecipeStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRecipeStep_lower(_ value: RecipeStep) -> RustBuffer {
+    return FfiConverterTypeRecipeStep.lower(value)
+}
+
+
+
+
+public enum RecipeTrigger: Equatable, Hashable {
+    
+    case cameraConnected
+    case backupFinished
+    case newClipsFound
+    case sourceAdded
+    case videoJobFinished
+    /**
+     * Minutes after local midnight.
+     */
+    case timeOfDay(minute: UInt32
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RecipeTrigger: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecipeTrigger: FfiConverterRustBuffer {
+    typealias SwiftType = RecipeTrigger
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecipeTrigger {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .cameraConnected
+        
+        case 2: return .backupFinished
+        
+        case 3: return .newClipsFound
+        
+        case 4: return .sourceAdded
+        
+        case 5: return .videoJobFinished
+        
+        case 6: return .timeOfDay(minute: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RecipeTrigger, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .cameraConnected:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .backupFinished:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .newClipsFound:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .sourceAdded:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .videoJobFinished:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .timeOfDay(minute):
+            writeInt(&buf, Int32(6))
+            FfiConverterUInt32.write(minute, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecipeTrigger_lift(_ buf: RustBuffer) throws -> RecipeTrigger {
+    return try FfiConverterTypeRecipeTrigger.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRecipeTrigger_lower(_ value: RecipeTrigger) -> RustBuffer {
+    return FfiConverterTypeRecipeTrigger.lower(value)
+}
+
+
+
+
+public enum RuleMode: Equatable, Hashable {
+    
+    /**
+     * Runs at once and is logged.
+     */
+    case allow
+    /**
+     * Waits for Approve or Deny in the app.
+     */
+    case ask
+    /**
+     * Refused.
+     */
+    case never
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RuleMode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRuleMode: FfiConverterRustBuffer {
+    typealias SwiftType = RuleMode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RuleMode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .allow
+        
+        case 2: return .ask
+        
+        case 3: return .never
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RuleMode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .allow:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ask:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .never:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRuleMode_lift(_ buf: RustBuffer) throws -> RuleMode {
+    return try FfiConverterTypeRuleMode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRuleMode_lower(_ value: RuleMode) -> RustBuffer {
+    return FfiConverterTypeRuleMode.lower(value)
+}
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -8210,6 +9293,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAgentRules: FfiConverterRustBuffer {
+    typealias SwiftType = [AgentRules]
+
+    public static func write(_ value: [AgentRules], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAgentRules.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AgentRules] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AgentRules]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAgentRules.read(from: &buf))
         }
         return seq
     }
@@ -8593,6 +9701,31 @@ fileprivate struct FfiConverterSequenceTypeFlightSample: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeHarnessTool: FfiConverterRustBuffer {
+    typealias SwiftType = [HarnessTool]
+
+    public static func write(_ value: [HarnessTool], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHarnessTool.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HarnessTool] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HarnessTool]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHarnessTool.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeHighlight: FfiConverterRustBuffer {
     typealias SwiftType = [Highlight]
 
@@ -8918,6 +10051,31 @@ fileprivate struct FfiConverterSequenceTypePublishTarget: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeRecipe: FfiConverterRustBuffer {
+    typealias SwiftType = [Recipe]
+
+    public static func write(_ value: [Recipe], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRecipe.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Recipe] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Recipe]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRecipe.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeReelPart: FfiConverterRustBuffer {
     typealias SwiftType = [ReelPart]
 
@@ -9068,6 +10226,56 @@ fileprivate struct FfiConverterSequenceTypeTimedWord: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeTimelineEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [TimelineEntry]
+
+    public static func write(_ value: [TimelineEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTimelineEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TimelineEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TimelineEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTimelineEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeToolRule: FfiConverterRustBuffer {
+    typealias SwiftType = [ToolRule]
+
+    public static func write(_ value: [ToolRule], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeToolRule.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ToolRule] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ToolRule]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeToolRule.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeVideoJobView: FfiConverterRustBuffer {
     typealias SwiftType = [VideoJobView]
 
@@ -9110,6 +10318,31 @@ fileprivate struct FfiConverterSequenceTypePlatform: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypePlatform.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeRecipeStep: FfiConverterRustBuffer {
+    typealias SwiftType = [RecipeStep]
+
+    public static func write(_ value: [RecipeStep], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRecipeStep.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RecipeStep] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RecipeStep]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRecipeStep.read(from: &buf))
         }
         return seq
     }
@@ -9811,6 +11044,141 @@ public func temperatureSummary(gpmf: Data)throws  -> TempSummary  {
 })
 }
 /**
+ * Tells the recipes something happened. `kind`: "camera_connected" (detail: a connection id, so
+ * one connection runs its recipes once), "backup_finished" (detail: JSON {"clips": [local files]}
+ * or empty), "new_clips_found", "source_added", "video_job_finished". Returns the names of the
+ * recipes that start; they run in the background.
+ */
+public func harnessEvent(kind: String, detail: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_harness_event(
+        FfiConverterString.lower(kind),
+        FfiConverterString.lower(detail),uniffiCallStatus
+    )
+})
+}
+/**
+ * Agent names seen so far (self-reported), newest first, for per-agent rules.
+ */
+public func harnessKnownAgents() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_harness_known_agents(uniffiCallStatus
+    )
+})
+}
+/**
+ * The stored rules (defaults: today's behaviour, no limits).
+ */
+public func harnessRules() -> HarnessRules  {
+    return try!  FfiConverterTypeHarnessRules_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_harness_rules(uniffiCallStatus
+    )
+})
+}
+/**
+ * Call once at app launch: sets how notifications are posted and starts the recipe scheduler
+ * (a second call only replaces the notifier).
+ */
+public func harnessStart(notifierImpl: HarnessNotifier)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_harness_start(
+        FfiConverterTypeHarnessNotifier_lower(notifierImpl),uniffiCallStatus
+    )
+}
+}
+/**
+ * One feed of what happened, newest first: entries older than `before` (unix seconds) when
+ * given, at most `limit`.
+ */
+public func harnessTimeline(limit: UInt32, before: Int64?)throws  -> [TimelineEntry]  {
+    return try  FfiConverterSequenceTypeTimelineEntry.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_harness_timeline(
+        FfiConverterUInt32.lower(limit),
+        FfiConverterOptionInt64.lower(before),uniffiCallStatus
+    )
+})
+}
+/**
+ * Every tool with its plain label, kind, default and fixed protection.
+ */
+public func harnessTools() -> [HarnessTool]  {
+    return try!  FfiConverterSequenceTypeHarnessTool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_harness_tools(uniffiCallStatus
+    )
+})
+}
+/**
+ * Does an entry's undo (its `undo_token`) and returns what was done.
+ */
+public func harnessUndo(token: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_harness_undo(
+        FfiConverterString.lower(token),uniffiCallStatus
+    )
+})
+}
+/**
+ * Recipes with their last run and whether they are running now.
+ */
+public func listRecipes() -> [Recipe]  {
+    return try!  FfiConverterSequenceTypeRecipe.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_list_recipes(uniffiCallStatus
+    )
+})
+}
+/**
+ * The recipe in plain words: "When the camera is plugged in, back up new clips."
+ */
+public func recipeWords(recipe: Recipe) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_recipe_words(
+        FfiConverterTypeRecipe_lower(recipe),uniffiCallStatus
+    )
+})
+}
+/**
+ * "Run now": runs a recipe in the background whether it is on or off. Errors when it is running.
+ */
+public func runRecipeNow(id: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_run_recipe_now(
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+/**
+ * Saves the owner's rules (checked and tidied) and returns what was saved.
+ */
+public func setHarnessRules(rulesIn: HarnessRules)throws  -> HarnessRules  {
+    return try  FfiConverterTypeHarnessRules_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_set_harness_rules(
+        FfiConverterTypeHarnessRules_lower(rulesIn),uniffiCallStatus
+    )
+})
+}
+/**
+ * Turns a recipe on or off (the owner, in the app).
+ */
+public func setRecipeEnabled(id: String, enabled: Bool)throws  -> Recipe  {
+    return try  FfiConverterTypeRecipe_lift(try rustCallWithError(FfiConverterTypeCamError_lift) {
+        uniffiCallStatus in
+    uniffi_camhub_core_fn_func_set_recipe_enabled(
+        FfiConverterString.lower(id),
+        FfiConverterBool.lower(enabled),uniffiCallStatus
+    )
+})
+}
+/**
  * Finds up to 8 highlights in a clip from GoPro telemetry, a DJI flight log and the audio
  * . `gpmf` may be None: a GoPro MP4's own telemetry track is then used when present.
  */
@@ -10383,6 +11751,42 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_func_temperature_summary() != 8213) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_camhub_core_checksum_func_harness_event() != 48743) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_harness_known_agents() != 16885) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_harness_rules() != 5396) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_harness_start() != 16550) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_harness_timeline() != 3631) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_harness_tools() != 240) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_harness_undo() != 55066) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_list_recipes() != 54207) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_recipe_words() != 32068) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_run_recipe_now() != 51337) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_set_harness_rules() != 10026) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_camhub_core_checksum_func_set_recipe_enabled() != 31576) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_camhub_core_checksum_func_find_highlights() != 13858) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10602,6 +12006,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_camhub_core_checksum_method_directorengine_words() != 15593) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_camhub_core_checksum_method_harnessnotifier_notify() != 19496) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_camhub_core_checksum_method_livesession_is_live() != 16343) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10652,6 +12059,7 @@ private let initializationResult: InitializationResult = {
     }
 
     uniffiCallbackInitBackupObserver()
+    uniffiCallbackInitHarnessNotifier()
     uniffiCallbackInitProgressSink()
     return InitializationResult.ok
 }()

@@ -18,6 +18,7 @@ enum GlossaryTerm: String, CaseIterable {
     case streamKey, streamURL, bitrate, uploadSpeed
     // Agents
     case agent, mcp, terminal, videoJob, auditLog, editPlan, builtinCrew
+    case agentRules, recipe, timeline
 }
 
 struct GlossaryEntry {
@@ -140,6 +141,12 @@ enum Glossary {
             text: "The list of parts that make up an edited video: which clip, where each part starts and ends, and in what order. Kshan makes the video from it; your clips are never changed."),
         .builtinCrew: GlossaryEntry(title: "Built-in crew",
             text: "Kshan's own Claude doing the roles of a video job for you: it finds the best moments, plans the cut, writes the title and checks the plan. It uses your Claude key and never saves or uploads the video; you do that."),
+        .agentRules: GlossaryEntry(title: "Rules for agents",
+            text: "What each AI app may do in Kshan: Allow (it just happens and is logged), Ask me (you tap Approve first) or Never. Limits add a daily maximum, quiet hours and which backup places may be used. Example: let Claude Code back up clips, but never record."),
+        .recipe: GlossaryEntry(title: "Recipe",
+            text: "Something Kshan does by itself when something happens. Example: when the camera is plugged in, back up new clips. Recipes follow the same rules as agents and never delete anything."),
+        .timeline: GlossaryEntry(title: "Timeline",
+            text: "Everything that happened, newest first: what you did, what agents did and what recipes did. Some things can be undone, such as turning a recipe off. Deleted clips cannot be brought back."),
     ]
 
     static func entry(_ term: GlossaryTerm) -> GlossaryEntry {

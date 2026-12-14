@@ -22,6 +22,7 @@ fi
 cargo build -p camhub_core $FLAG
 cargo build -p uniffi-bindgen
 
+# Honour a shared CARGO_TARGET_DIR (relative paths are taken from the repo root).
 TARGET="${CARGO_TARGET_DIR:-target}"
 LIB="$TARGET/$PROFILE/libcamhub_core.a"
 DYLIB="$TARGET/$PROFILE/libcamhub_core.dylib"

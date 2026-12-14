@@ -39,6 +39,7 @@ final class AppModel: ObservableObject {
 
     init() {
         Paths.pruneDownloads()
+        HarnessHooks.start()
         Task { await connect() }
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refreshStatus() }
@@ -70,7 +71,7 @@ final class AppModel: ObservableObject {
             camera = cam
             self.info = info
             connectionMessage = "\(info.model) connected"
-            if newlyConnected { startAutoBackup(cam) }
+            if newlyConnected { startAutoBackup(cam); HarnessHooks.cameraConnected("\(info.serial)-\(UUID().uuidString)") }
             await refreshStatus()
             await loadMedia()
         case .failure:
@@ -156,6 +157,7 @@ final class AppModel: ObservableObject {
                 autoBackupStatus = "Auto-backup: copied \(r.copied), already safe \(r.skipped)\(r.failed > 0 ? ", failed \(r.failed)" : "")"
                 BackupStatusStore.shared.invalidate()
                 loadBackups()
+                HarnessHooks.backupFinished()
             } else {
                 autoBackupStatus = nil
             }

@@ -21,6 +21,8 @@ final class AgentLinkModel: ObservableObject {
     @Published var paneRequest: Pane?
     private var timer: Timer?
     private var polling = false
+    /// True while a recipe is on: recipes may ask for approval even when Agent Link is off.
+    var recipesOn = false { didSet { if recipesOn != oldValue { updateTimer() } } }
     /// True while the Agents screen is open; only then the activity list is refreshed.
     var watchingActivity = false { didSet { if watchingActivity { poll() } } }
 
@@ -42,7 +44,7 @@ final class AgentLinkModel: ObservableObject {
     }
 
     private func updateTimer() {
-        if enabled {
+        if enabled || recipesOn {
             guard timer == nil else { return }
             timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.poll() }
@@ -56,7 +58,7 @@ final class AgentLinkModel: ObservableObject {
 
     /// Shows approval prompts for requests from the MCP server.
     private func poll() {
-        guard enabled, !polling else { return }
+        guard enabled || recipesOn, !polling else { return }
         polling = true
         let wantActivity = watchingActivity
         Task {
@@ -141,6 +143,7 @@ struct AgentsView: View {
     @ObservedObject var link = AgentLinkModel.shared
     @State private var showAudit = false
     @State private var copied: String?
+    @State private var tab: AgentsTab = .connect
 
     var body: some View {
         if let id = link.openJobID {
@@ -160,6 +163,22 @@ struct AgentsView: View {
                 Button { link.loadAudit() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .keyboardShortcut("r", modifiers: .command).help("Read agent activity again (⌘R)")
             }
+            AgentsTabBar(tab: $tab)
+            switch tab {
+            case .connect: connectForm
+            case .rules: HarnessRulesView()
+            case .recipes: HarnessRecipesView()
+            case .timeline: HarnessTimelineView()
+            }
+        }
+        .pageBackground()
+        .onAppear { link.loadAudit(); link.refreshJobs(); link.watchingActivity = true }
+        .onDisappear { link.watchingActivity = false }
+        .sheet(isPresented: $showAudit) { AuditSheet() }
+    }
+
+    /// The Connect tab: the switch, live activity, video jobs and setup for AI apps.
+    private var connectForm: some View {
             Form {
                 Section {
                     Toggle("Let my agents use Kshan", isOn: Binding(
@@ -167,7 +186,7 @@ struct AgentsView: View {
                         set: { on in link.save(AgentLinkSettings(enabled: on)) }))
                     Text("Off by default. When on, agents can read camera status, clips and practice results, find highlights and suggest edits. Several agents can work on one video together.")
                         .font(.callout).foregroundStyle(DS.textMuted)
-                    Label("Taking a snapshot, recording, saving an edited video and uploading to YouTube always ask you first. Every request is logged.",
+                    Label("By default, taking a snapshot, recording, saving an edited video and uploading to YouTube ask you first. Change what each agent may do in Rules. Every request is logged.",
                           systemImage: "hand.raised")
                         .font(.callout).foregroundStyle(DS.textMuted)
                     LabeledContent {
@@ -190,6 +209,7 @@ struct AgentsView: View {
                         HStack(spacing: DS.s2) {
                             StatusChip(decisionText(e.decision), state: decisionState(e.decision))
                             Text("\(e.caller) · \(friendlyToolAction(e.tool))").lineLimit(1)
+                                .help("Agent names are self-reported: each app says who it is.")
                             Spacer()
                             Text(Date(timeIntervalSince1970: TimeInterval(e.at)), style: .relative)
                                 .font(DS.meta.monospacedDigit()).foregroundStyle(DS.textFaint)
@@ -244,24 +264,20 @@ struct AgentsView: View {
                 }
             }
             .dsForm()
-        }
-        .pageBackground()
-        .onAppear { link.loadAudit(); link.refreshJobs(); link.watchingActivity = true }
-        .onDisappear { link.watchingActivity = false }
-        .sheet(isPresented: $showAudit) { AuditSheet() }
     }
 
     private func decisionText(_ d: String) -> String {
         switch d {
         case "approved": return "Approved"; case "denied": return "Denied"; case "expired": return "Expired"
         case "auto", "allowed": return "Allowed"; case "pending": return "Waiting"
+        case "blocked": return "Refused by rules"; case "requested": return "Sent to you"
         default: return d.capitalized
         }
     }
     private func decisionState(_ d: String) -> StatusState {
         switch d {
         case "approved", "auto", "allowed": return .ok
-        case "denied", "expired": return .warn
+        case "denied", "expired", "blocked": return .warn
         case "pending": return .running
         default: return .info
         }
@@ -378,7 +394,7 @@ struct AuditSheet: View {
             HStack { Text("Agent request history").font(.title2.bold()); HelpTip(term: .auditLog); Spacer(); Button("Close") { dismiss() } }
             Table(link.audit) {
                 TableColumn("Time") { Text(Date(timeIntervalSince1970: TimeInterval($0.at)).formatted(date: .abbreviated, time: .standard)) }.width(170)
-                TableColumn("AI app") { Text($0.caller) }.width(120)
+                TableColumn("AI app (self-reported)") { Text($0.caller) }.width(150)
                 TableColumn("Action") { Text($0.tool) }.width(140)
                 TableColumn("Decision") { e in
                     Text(e.decision).foregroundStyle(e.decision == "denied" || e.decision == "expired" ? .orange : .primary)
@@ -401,6 +417,12 @@ func friendlyToolAction(_ tool: String) -> String {
     case "record_clip": return "record a clip"
     case "render_edit": return "save an edited video"
     case "publish_video": return "upload a video to YouTube"
+    case "export_clip": return "export a trimmed clip"
+    case "add_source": return "add an SD card or folder"
+    case "remove_source": return "remove an SD card or folder"
+    case "set_recipe_enabled": return "turn a recipe on or off"
+    case "start_backup": return "back up clips"
+    case "delete_from_camera": return "delete clips from the camera"
     default: return "use \(tool)"
     }
 }
