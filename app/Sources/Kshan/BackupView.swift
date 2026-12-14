@@ -359,14 +359,18 @@ struct BackupView: View {
         Card(hoverLift: true) {
             VStack(alignment: .leading, spacing: DS.s2) {
                 Label("Add a destination", systemImage: "plus.circle").font(DS.cardTitle)
-                HStack(spacing: DS.s2) {
-                    Button("Folder or drive") { adding = .folder }
-                    Button("Network drive") { adding = .smb }
-                    HelpTip(term: .nas)
-                    Button("Cloud (S3)") { adding = .s3 }
-                    HelpTip(term: .s3)
+                VStack(alignment: .leading, spacing: DS.s1) {
+                    Button { adding = .folder } label: { Label("Folder or drive", systemImage: "externaldrive").fixedSize() }
+                    HStack(spacing: 4) {
+                        Button { adding = .smb } label: { Label("Network drive (NAS)", systemImage: "server.rack").fixedSize() }
+                        HelpTip(term: .nas)
+                    }
+                    HStack(spacing: 4) {
+                        Button { adding = .s3 } label: { Label("Cloud storage (S3)", systemImage: "cloud").fixedSize() }
+                        HelpTip(term: .s3)
+                    }
                 }
-                .controlSize(.small)
+                .buttonStyle(.link)
             }
         }
     }
@@ -539,7 +543,7 @@ struct BackupView: View {
                 }
                 Text(names.isEmpty ? "Pick a destination above" :
                         "\(items.count) clips · \(bytes.gigabytes) → \(names.joined(separator: ", "))")
-                    .font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(1)
+                    .font(DS.meta).foregroundStyle(DS.textMuted).lineLimit(1).fixedSize()
                 if !center.picked.isEmpty {
                     Button("Clear") { center.picked = [] }
                 }
@@ -547,6 +551,7 @@ struct BackupView: View {
                     startBackup(paths)
                 } label: {
                     Label(center.picked.isEmpty ? "Back up all new clips" : "Back up \(center.picked.count) selected", systemImage: "externaldrive.badge.plus")
+                        .fixedSize()
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut("b", modifiers: .command)
