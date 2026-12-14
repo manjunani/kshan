@@ -12,6 +12,7 @@ backups to any destination, highlights, export and live streaming. GoPro cameras
 - [FAQ](faq.md): general questions about cost, cameras, privacy and the project.
 - [Glossary](glossary.md): every technical word in the app and these docs, explained in plain English.
 - [Privacy](privacy.md): what stays on your Mac, what can leave it, and how to delete your data.
+- [Updates](updates.md): how Kshan checks for, verifies and installs new versions, and how to turn it off.
 - [Agent Link](agent-link.md): let your own AI agents (any MCP client) use the camera, with your approval.
 
 ## For developers

@@ -50,8 +50,13 @@ Passwords, API keys and sign-in tokens are kept in the macOS **Keychain** under 
 
 ## No analytics
 
-Kshan has no analytics, no telemetry, no crash reporting service and no advertising. It does not
-phone home.
+Kshan has no analytics, no telemetry, no crash reporting service and no advertising.
+
+The one regular request it makes is the update check: once a day (if **Check for updates
+automatically** is on in Settings) it downloads a small file, `appcast.xml`, from GitHub Releases to
+see whether a newer version exists. Like any web request, GitHub can see your IP address; Kshan sends
+nothing else about you or your clips. Turn the check off in **Settings → Updates**. See
+[Updates](updates.md).
 
 ## Deleting your data
 
