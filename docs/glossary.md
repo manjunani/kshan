@@ -11,6 +11,7 @@ order. In the app, the small **?** next to a term shows the same short explanati
 [Audit log](#audit-log) ·
 [Bitrate](#bitrate-kbps) ·
 [Bucket](#bucket) ·
+[Built-in crew](#built-in-crew) ·
 [Checksum](#checksum-sha-256) ·
 [Claude key](#claude-key-anthropic-api-key) ·
 [Client ID](#client-id) ·
@@ -19,6 +20,7 @@ order. In the app, the small **?** next to a term shows the same short explanati
 [Codec](#codec-hevc-h264) ·
 [Confidence ladder](#confidence-ladder) ·
 [Developer app](#developer-app) ·
+[Edit plan](#edit-plan) ·
 [Export](#export) ·
 [Eye contact](#eye-contact) ·
 [ffmpeg](#ffmpeg) ·
@@ -111,6 +113,12 @@ means thousands of bits per second; 6000 kbps is a good live stream at 1080p.
 A named storage area in your [cloud storage](#cloud-storage-s3) account, like a main folder. You
 create it on the provider's website first. Example: `my-gopro-backups`.
 
+### Built-in crew
+
+Kshan's own Claude doing the roles of a [video job](#video-job) for you: it finds the best moments,
+plans the cut, writes the title and checks the plan. It uses your [Claude key](#claude-key-anthropic-api-key).
+It never saves or uploads the video; you do that.
+
 ### Checksum (SHA-256)
 
 A long code worked out from a file's contents, like a fingerprint. If two files have the same
@@ -151,6 +159,11 @@ to unlock the next. Each level asks for a slightly longer take.
 A free registration you make once on the YouTube (Google), Meta or X developer website. It lets
 Kshan post for you after you sign in. The website where you make it is often called a "developer
 console" or "developer portal".
+
+### Edit plan
+
+The list of parts that make up an edited video: which clip, where each part starts and ends, and in
+what order. Kshan makes the video from it; your clips are never changed.
 
 ### Export
 

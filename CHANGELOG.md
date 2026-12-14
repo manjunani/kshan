@@ -3,6 +3,24 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Library: **Edit with an agent…** in a video's detail (camera clips and SD card or folder clips)
+  and in the bar for picked camera clips. Say what the video should be (or click an example), pick
+  Wide 16:9, Vertical 9:16 or Square 1:1, then let a connected agent do it or, with a Claude key,
+  let Kshan do it now. Camera clips are copied to this Mac first.
+- Video job page on the Agents screen (click a job): each role's work in plain words, the plan with
+  start and end times, reorder and remove, total length against the length asked for,
+  **Check and save**, **Render video** with progress, play, **Reveal in Finder**, **Publish…** and
+  **Cancel job…**. It refreshes every 3 seconds while open and the job is active.
+- Built-in crew: Kshan's own Claude finds the moments, plans the cut (checked, one retry), writes
+  the title and description and checks the plan, as "Kshan (built-in)". It never renders or uploads.
+- Edit plans and video jobs accept the square 1:1 shape (1080×1080).
+
+### Changed
+- A cancelled video job refuses claims, results, renders and uploads from agents.
+
 ## [0.1.5] - 2026-12-14
 
 ### Changed

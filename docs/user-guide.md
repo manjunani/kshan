@@ -132,6 +132,25 @@ Opened from a video's detail in Library. Editing works on the full-quality file 
 
 All encoding uses Apple's VideoToolbox.
 
+### Edit with an agent
+
+Hands clips to AI agents to make one edited video. Open it from a video's detail (camera clips and
+SD card or folder clips), or pick several camera clips and click **Edit with an agent…** in the bar
+at the bottom.
+
+- The sheet lists the picked clips. Camera clips that are not on this Mac yet are copied first.
+- **What should the video be?** Type it, or click an example: "30-second highlight reel",
+  "Vertical reel for Instagram with the best moments" or "Calm 1-minute recap".
+- **Shape:** Wide 16:9, Vertical 9:16 or Square 1:1.
+- **Let my connected agent do it:** starts a [video job](glossary.md#video-job). An AI app connected
+  through Agent Link picks it up and splits the work. **Open the Agents page** to connect one.
+- **Let Kshan do it now** (shown when a [Claude key](glossary.md#claude-key-anthropic-api-key) is
+  set): starts the job and lets the [built-in crew](glossary.md#built-in-crew) do every role right
+  away, with progress on the job page.
+
+Either way Kshan opens the job page (see [Video job page](#video-job-page)). Nothing is saved as a
+video or uploaded until you say so.
+
 ## Camera
 
 Needs the camera connected.
@@ -344,8 +363,8 @@ Full details: [Agent Link](agent-link.md).
 - **Connection for AI apps (MCP):** the path of the `kshan-mcp` helper program.
 - **Set up an AI app:** copy-paste setup for Claude Code, Claude Desktop, Cursor and other AI apps
   (MCP), with the `kshan-mcp` path filled in.
-- **Video jobs:** videos that several agents make together, with each role's status (waiting,
-  working, done or stalled).
+- **Video jobs:** videos that several agents make together, with where each one stands and each
+  role's status (waiting, working, done or stalled). Click a job to open its page.
 - **Request history (audit log)…:** every agent request with time, AI app, action, decision (auto, approved, denied,
   expired, off or error), result size and a note.
 - **Approval banner:** when an agent asks for a snapshot or to record a clip, an orange banner
@@ -354,3 +373,24 @@ Full details: [Agent Link](agent-link.md).
   agent itself and is marked "(self-reported)".
 
 Keep Kshan open while an agent uses it: the approval prompts only appear in the app.
+
+### Video job page
+
+- **Header:** the request, a status chip (waiting for an agent, agents at work, plan ready,
+  rendered, published or cancelled), **All agents** (Esc) to go back and **Refresh** (⌘R). The page
+  reads the job again every 3 seconds while it is open and the job is active.
+- **The crew:** one row per role (Scout, Editor, Writer, Reviewer) with its state, the agent that
+  took it and what it did in plain words. **Let Kshan do the open roles** runs the built-in crew on
+  the roles no agent is working on; **Stop** gives them back.
+- **The plan:** every part of the [edit plan](glossary.md#edit-plan) in order, with a small picture,
+  the clip name, **Start** and **End** in seconds (type or use the arrows), its length, **↑** and
+  **↓** to move it and the bin to remove it. Below: the total length next to the length the request
+  asked for, and the shape. **Check and save** checks every part against its clip and saves your
+  changes when they are fine; problems show in red. **Undo my changes** goes back to the saved plan.
+  Saving your changes asks the reviewer to check again.
+- **Title and description:** the writer's text and tags.
+- **Video:** **Render video** makes one MP4 from the plan (your click is the approval; it is off
+  while the plan has problems). Then play it, **Reveal in Finder** or **Publish…** (opens
+  [Edit & publish](#edit--publish) for the new file).
+- **Cancel job…:** agents can no longer work on the job, render it or upload it. Clips and any
+  rendered video stay on this Mac.

@@ -96,7 +96,7 @@ An edit plan is JSON:
 ```
 
 Rules: `name` is 1 to 80 letters, digits, spaces, `-`, `_` or `.`; `aspect` is `"16:9"` (1920x1080,
-letterboxed) or `"9:16"` (1080x1920, centre crop); 1 to 20 segments, played in order, at most 10
+letterboxed), `"9:16"` (1080x1920, centre crop) or `"1:1"` (1080x1080, centre crop); 1 to 20 segments, played in order, at most 10
 minutes in total. Each `path` is an absolute path of an existing local video file (`mp4`, `mov`, `m4v`,
 `mts`, `m2ts`, `ts`, `mkv`, `avi`, `insv`), and `0 <= in_s < out_s <=` the clip's length.
 
@@ -176,11 +176,35 @@ The agent client then:
 4. calls `render_edit` (you tap Approve);
 5. calls `publish_video` with `unlisted` (you tap Approve) and reports the link.
 
+### From the app
+
+You can also start a job in Kshan: pick clips in the Library and click **Edit with an agent…**. Type
+what the video should be and pick the shape (`16:9`, `9:16` or `1:1`). Camera clips are copied to
+this Mac first, because agents work on local files. The job is recorded as started by `you`.
+
+- **Let my connected agent do it** only posts the job. Your agent client finds it with
+  `get_video_job` (give it the job id from the job page) and works through the roles as above.
+- **Let Kshan do it now** (needs a Claude key in Settings) runs the built-in crew. It claims every
+  open or stale role as `Kshan (built-in)` and submits each result to the board like any other
+  agent: the scout runs `find_highlights` on each clip, the editor asks Claude for a plan from the
+  highlights and the request (checked like `propose_edit`, one retry when it has problems), the
+  writer asks Claude for the title, description and tags, and the reviewer checks the plan and the
+  text. Roles another agent holds are left alone. **Stop** gives the claimed roles back. It never
+  renders or uploads.
+
+The job page in the app shows each role's work and the plan. You can trim, reorder or remove parts
+and change the shape. Your plan is checked with the same rules as `propose_edit`, saved only when it
+passes, recorded on the job (`owner_edits`, and `"edited_by": "you"` in the editor's result) and
+reopens the review. **Render video** renders the current plan; your click is the approval, and the
+file is recorded on the job, so `publish_video` can upload it after the review passes. **Cancel
+job** stops the job: `claim_task`, `submit_task`, `render_edit` with its `job_id` and
+`publish_video` then fail with "this job was cancelled by the owner".
+
 Jobs are stored as JSON in `<data folder>/crew/`, one file per job. Writes are atomic (temp file
 plus rename, under a file lock).
 
 ## Tests
 
 `cargo test -p camhub_core --test mcp --test agentlink --test mcp_studio --test studio --test crew
---test crew_publish --test mcp_crew --test mcp_backup` runs offline against a fake camera and a mock YouTube server on
-127.0.0.1. Nothing is uploaded for real. The rendering parts need `ffmpeg` (Homebrew's works) and are skipped without it.
+--test crew_publish --test crew_app --test mcp_crew --test mcp_backup` runs offline against a fake camera and a mock YouTube server on
+127.0.0.1 (`crew_app` uses a mock Claude server for the built-in crew). Nothing is uploaded for real. The rendering parts need `ffmpeg` (Homebrew's works) and are skipped without it.
