@@ -66,7 +66,7 @@ and Cursor (`~/.cursor/mcp.json`):
 | `cancel_backup {job_id}` | no | stops the job; no partial file is left under a clip's name |
 | `delete_from_camera {paths}` | request | sends a delete request that you approve or decline on the Backup page; only clips with a verified backup copy are accepted, and each is checked again when you approve. Set to Allow, the checked clips are deleted at once |
 | `list_sources` | no | SD cards and folders added to Kshan: id, path, label, when added |
-| `add_source {path, label?}` | yes | adds a folder to the library, returns its id |
+| `add_source {path, label?}` | yes | adds a folder to the library, returns its id. The prompt shows the real folder (links resolved); the disk root, your home folder, its Library and system folders are refused, and a folder already added is refused with "already added" |
 | `remove_source {id}` | yes | removes a folder from the library; its files stay |
 | `list_library {include?}` | no | camera clips with backup status (`backed_up`, verified and missing destination ids), clips in added folders (at most 500), backed-up copies on this Mac; `include` picks some of `camera`, `folders`, `backups` |
 | `export_clip {path, start_s, end_s, aspect?, name?}` | yes | a trimmed copy of a local clip in 16:9, 9:16 or 1:1 in the exports folder, returns its path; checked before you are asked |
@@ -80,7 +80,10 @@ and Cursor (`~/.cursor/mcp.json`):
 The server also offers one MCP prompt, `one_prompt_video` (see below).
 
 The caller shown in the prompt and the audit log is the MCP client's `clientInfo.name`, marked
-"(self-reported)" because it is not verified. Keep the Kshan app open: it shows the prompts.
+"(self-reported)" because it is not verified. Names that would pass for a recipe ("Recipe: ...")
+or for you or Kshan ("you", "Kshan", "Kshan (built-in)") are replaced by "unknown agent
+(self-reported)"; only recipes running inside the app act as "Recipe: <name>". Keep the Kshan app
+open: it shows the prompts.
 
 ## Rules
 
@@ -91,16 +94,21 @@ The caller shown in the prompt and the audit log is the MCP client's `clientInfo
 - **Never**: refused with a clear message, for example "Not allowed: the owner's rules in Kshan say
   my-agent (self-reported) may never do this (record a clip)."
 
-There is one rule set for everyone and, optionally, one per agent. An agent's set replaces the
-rules for everyone for that agent; agents are matched by the name they report (without
-"(self-reported)", any case). Names are not verified: any app can use any name, so keep risky
-actions on **Ask me** in the rules for everyone. The defaults keep the behaviour from before rules
+There is one rule set for everyone and, optionally, one per agent. An agent's set can only be
+stricter than the rules for everyone: per tool the stricter mode applies (Never over Ask me over
+Allow), both daily limits apply, both quiet hours apply, and backups may use only places both
+allow. Saving an agent's set tightens anything in it that is looser. Agents are matched by the name
+they report (without "(self-reported)", any case). Names are not verified: any app can use any
+name, so keep risky actions on **Ask me** in the rules for everyone. The defaults keep the behaviour from before rules
 existed (table above).
 
 Limits, per rule set:
 
 - **Daily limit**: most GB copied by backups (`start_backup`, counted when it starts) plus rendered
-  by `render_edit` and `export_clip` per day. Past it those tools are refused until midnight.
+  by `render_edit` and `export_clip` per day. Past it those tools are refused until midnight. The
+  limit for everyone counts all agents and recipes together, so a new agent name does not start
+  from zero; an agent's own limit counts only that agent. A render counts a generous estimate
+  (the edit's length at the encoder's peak rate) before it runs, then its real size.
 - **Quiet hours**: no actions from a start time to an end time (it may cross midnight). Reading
   stays allowed.
 - **Backup places**: the destinations backups may use. `start_backup` with another destination is
@@ -109,6 +117,8 @@ Limits, per rule set:
 Protections no rule can weaken:
 
 - A clip is deleted from the camera only when it has a checked backup copy, whatever the rule.
+  Right before deleting, the copy on a folder or a mounted SMB share is looked up again on disk
+  (a file of the clip's size); a share that is not mounted does not count.
 - Uploading as `public` always asks, even when `publish_video` is set to Allow (Allow covers
   `private` and `unlisted`).
 - Agents can read the rules with `get_rules` but there is no tool to change them.
@@ -201,8 +211,10 @@ AAC audio at 30 fps, written to `<data folder>/exports/studio/<name>.mp4` (`<nam
 when the name is taken; nothing is overwritten). ffmpeg runs with an argument list, never a shell.
 Rendered edits appear under **Activity** on the Agents screen.
 
-Environment overrides: `CAMHUB_DATA_DIR` (must match the app), `CAMHUB_CAMERA_URL` (fixed camera
-address, for example `http://172.2X.1YZ.51:8080`), `CAMHUB_APPROVAL_TIMEOUT_S` (default 60).
+Environment overrides: `CAMHUB_DATA_DIR` (debug builds only, for tests; the released `kshan-mcp`
+always uses the app's data folder), `CAMHUB_CAMERA_URL` (fixed camera address, for example
+`http://172.2X.1YZ.51:8080`), `CAMHUB_APPROVAL_TIMEOUT_S` (default 60). ffmpeg and ffprobe open
+agent-supplied clips with `-protocol_whitelist file`, so only local files are read.
 
 ## One prompt, many agents
 

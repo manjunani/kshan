@@ -269,7 +269,8 @@ struct HarnessRulesView: View {
         } header: {
             Text("What \(who.isEmpty ? "agents" : who) may do")
         } footer: {
-            Text("Allow: runs and is logged. Ask me: waits for Approve in the bar at the top. Never: refused with a message. Agents can read these rules but never change them.")
+            Text("Allow: runs and is logged. Ask me: waits for Approve in the bar at the top. Never: refused with a message. Agents can read these rules but never change them."
+                 + (who.isEmpty ? "" : " Rules for one agent can only be stricter than the rules for everyone: the stricter choice, the lower daily limit, both quiet hours and only backup places both allow apply."))
                 .font(DS.meta).foregroundStyle(DS.textFaint)
         }
     }

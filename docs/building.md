@@ -114,7 +114,7 @@ Kshan reads these at run time. They are mostly for tests and development; a norm
 
 | Variable | Used by | Effect |
 |---|---|---|
-| `CAMHUB_DATA_DIR` | core, `kshan-mcp` | Data folder instead of `~/Library/Application Support/Kshan`. The app and `kshan-mcp` must use the same one. |
+| `CAMHUB_DATA_DIR` | core, `kshan-mcp` | Data folder instead of `~/Library/Application Support/Kshan`. The app and `kshan-mcp` must use the same one. A release build of `kshan-mcp` ignores it (debug builds, or the `test-data-dir` feature, honour it). |
 | `CAMHUB_LOG_DIR` | core | Log folder instead of `~/Library/Logs/Kshan`. |
 | `CAMHUB_FFMPEG` | core | Path of the `ffmpeg` binary. |
 | `CAMHUB_FFPROBE` | core | Path of the `ffprobe` binary. |

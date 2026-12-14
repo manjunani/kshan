@@ -20,6 +20,24 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `list_sources`, `add_source`, `remove_source`, `list_library`, `export_clip`, `list_recipes`,
   `set_recipe_enabled` and `get_rules`.
 
+### Security
+- Agent names cannot borrow more rights: an agent's own rules can only be stricter than the rules
+  for everyone, the daily limit for everyone counts all agents together (a new name does not reset
+  it), and names that look like a recipe, like you or like Kshan are shown as "unknown agent".
+- Renders and exports count an estimate against the daily limit before they run, checked and
+  counted in one step, so parallel calls cannot slip past it; the real size replaces it after.
+- Adding a folder: the approval shows the real folder (links resolved, hidden characters removed);
+  the whole disk, your home folder, its Library and system folders are refused, and a folder
+  already added is refused instead of being changed.
+- Export approvals show the full real path of the source clip; clips that are links to non-video
+  files are refused, and ffmpeg reads agent-supplied clips as local files only.
+- Before a clip is deleted from the camera, its backup copy on a folder or SMB share is checked on
+  disk again (right file, right size).
+- The released `kshan-mcp` ignores `CAMHUB_DATA_DIR`, so a client cannot point it at rules and
+  approvals of its own.
+- Release workflow: the update signing key is only handed to `sign_update`; openssl is set up in an
+  earlier step without it.
+
 ## [0.1.7] - 2026-12-14
 
 ### Changed
