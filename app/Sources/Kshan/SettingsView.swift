@@ -47,6 +47,7 @@ struct SettingsView: View {
             AIKeySection()
             PublishAccountsSection()
             DownloadsSection()
+            UpdatesSection()
             Section("About") {
                 LabeledContent("Engine version", value: coreVersion())
                 LabeledContent("Data folder", value: "~/Library/Application Support/Kshan")

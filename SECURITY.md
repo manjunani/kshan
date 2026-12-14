@@ -43,6 +43,19 @@ Each release has two checks you can run yourself:
 
    If this fails, do not open the file. Releases from v0.1.1 onward carry this record.
 
+## Automatic updates
+
+Kshan installs an update only when it passes the checks in [docs/updates.md](docs/updates.md):
+
+- The update feed comes over HTTPS from this repository's latest GitHub Release.
+- Every update DMG is signed with an Ed25519 (EdDSA) key. The public key is built into the app, and
+  Sparkle refuses an update whose signature does not match it. The private key lives only in the
+  maintainer's Keychain and in the release workflow's encrypted secret.
+- The same DMG carries the build provenance attestation above.
+
+You can turn automatic checks off in **Settings → Updates**. Reports about ways to get an update
+installed without a valid signature are in scope.
+
 How the build is protected:
 
 - Workflow actions are pinned to exact commit hashes, so a changed third-party action cannot

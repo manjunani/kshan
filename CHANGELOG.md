@@ -8,6 +8,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 - Library, SD cards and folders: pick several clips (checkbox, ⌘-click, ⇧-click or **Select all**)
   and hand them to an agent in one go with **Edit with an agent (N)…**, the same as for camera clips.
+- Automatic updates: **Kshan → Check for Updates…** and **Settings → Updates** (check daily, on by
+  default; download and install automatically, off by default). Updates must carry the Kshan EdDSA
+  signature; see [docs/updates.md](docs/updates.md).
 
 ## [0.1.7] - 2026-12-14
 
