@@ -44,6 +44,8 @@ pub mod studio;
 
 // Agent crew: a shared video-job board for several agents working on one video
 pub mod crew;
+// The app side of the board: jobs started, followed, adjusted and rendered from the app
+pub mod crew_app;
 
 pub use error::{CamError, Result};
 

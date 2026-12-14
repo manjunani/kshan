@@ -99,6 +99,16 @@ pub struct PublishState {
     pub at: i64,
 }
 
+/// One change the owner made to a job in the app (for example to the editor's plan).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnerEdit {
+    pub at: i64,
+    /// Who made the change: always the owner ("you").
+    pub by: String,
+    /// What changed, in plain words.
+    pub what: String,
+}
+
 /// A video job: the user's prompt and the crew's work on it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VideoJob {
@@ -106,7 +116,7 @@ pub struct VideoJob {
     pub prompt: String,
     /// Absolute paths of local clips the user chose (may be empty: the scout then picks).
     pub clips: Vec<String>,
-    /// "16:9" or "9:16".
+    /// "16:9", "9:16" or "1:1".
     pub aspect: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -115,6 +125,15 @@ pub struct VideoJob {
     pub tasks: Vec<CrewTask>,
     pub rendered: Option<RenderedVideo>,
     pub publish: Option<PublishState>,
+    /// Who started the job: "you" when started in the app, else unknown (an agent over MCP).
+    #[serde(default)]
+    pub created_by: Option<String>,
+    /// Unix seconds when the owner cancelled the job. A cancelled job takes no more claims or results.
+    #[serde(default)]
+    pub cancelled_at: Option<i64>,
+    /// Changes the owner made in the app, oldest first.
+    #[serde(default)]
+    pub owner_edits: Vec<OwnerEdit>,
 }
 
 impl VideoJob {
@@ -122,7 +141,7 @@ impl VideoJob {
         self.tasks.iter().find(|t| t.role == role)
     }
 
-    fn task_mut(&mut self, role: &str) -> Result<&mut CrewTask> {
+    pub(crate) fn task_mut(&mut self, role: &str) -> Result<&mut CrewTask> {
         self.tasks.iter_mut().find(|t| t.role == role).ok_or_else(|| other(format!("no {role} task in this job")))
     }
 
@@ -130,6 +149,18 @@ impl VideoJob {
     pub fn editor_plan(&self) -> Option<EditPlan> {
         let t = self.task("editor").filter(|t| t.status == "done")?;
         studio::parse_plan(t.result.as_ref()?.get("plan")?).ok()
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled_at.is_some()
+    }
+
+    /// Fails when the job was cancelled.
+    pub(crate) fn ensure_open(&self) -> Result<()> {
+        if self.is_cancelled() {
+            return Err(other("this job was cancelled by the owner"));
+        }
+        Ok(())
     }
 
     /// True when the reviewer submitted `"passed": true` for the current plan and text.
@@ -152,11 +183,11 @@ pub struct PublishPlan {
     pub privacy: String,
 }
 
-fn other(msg: impl Into<String>) -> CamError {
+pub(crate) fn other(msg: impl Into<String>) -> CamError {
     CamError::Other { msg: msg.into() }
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
@@ -184,7 +215,7 @@ fn valid_role(role: &str) -> Result<()> {
     }
 }
 
-fn valid_agent(agent: &str) -> Result<String> {
+pub(crate) fn valid_agent(agent: &str) -> Result<String> {
     let a = agent.trim();
     if a.is_empty() || a.chars().count() > MAX_AGENT_CHARS || a.chars().any(|c| c.is_control()) {
         return Err(other(format!("agent must be a name of 1 to {MAX_AGENT_CHARS} characters")));
@@ -317,7 +348,7 @@ impl Board {
     }
 
     /// Reads, changes and writes one job under the lock; bumps its version.
-    fn update(&self, id: &str, at: i64, change: impl FnOnce(&mut VideoJob) -> Result<()>) -> Result<VideoJob> {
+    pub(crate) fn update(&self, id: &str, at: i64, change: impl FnOnce(&mut VideoJob) -> Result<()>) -> Result<VideoJob> {
         valid_id(id)?;
         let _lock = self.lock()?;
         let mut job = self.read(id)?;
@@ -330,13 +361,18 @@ impl Board {
 
     /// Starts a job with one open task per role.
     pub fn start_job(&self, prompt: &str, clips: &[String], aspect: Option<&str>) -> Result<VideoJob> {
+        self.start_job_by(prompt, clips, aspect, None)
+    }
+
+    /// Starts a job and records who started it (`Some("you")` from the app).
+    pub fn start_job_by(&self, prompt: &str, clips: &[String], aspect: Option<&str>, by: Option<&str>) -> Result<VideoJob> {
         let prompt = prompt.trim();
         if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS {
             return Err(other(format!("prompt must be 1 to {MAX_PROMPT_CHARS} characters")));
         }
         let aspect = aspect.map(str::trim).filter(|a| !a.is_empty()).unwrap_or("16:9");
-        if !matches!(aspect, "16:9" | "9:16") {
-            return Err(other(format!("aspect must be \"16:9\" or \"9:16\", not {aspect:?}")));
+        if !studio::ASPECTS.contains(&aspect) {
+            return Err(other(format!("aspect must be \"16:9\", \"9:16\" or \"1:1\", not {aspect:?}")));
         }
         if clips.len() > MAX_CLIPS {
             return Err(other(format!("{} clips; at most {MAX_CLIPS}", clips.len())));
@@ -366,6 +402,9 @@ impl Board {
                 .collect(),
             rendered: None,
             publish: None,
+            created_by: by.map(String::from),
+            cancelled_at: None,
+            owner_edits: Vec::new(),
         };
         let _lock = self.lock()?;
         self.write(&job)?;
@@ -439,6 +478,7 @@ impl Board {
         valid_role(role)?;
         let agent = valid_agent(agent)?;
         self.update(id, at, |job| {
+            job.ensure_open()?;
             if job.publish.as_ref().is_some_and(|p| p.status != "failed") {
                 return Err(other("this job is already published or being published"));
             }
@@ -476,6 +516,7 @@ impl Board {
                     job.version
                 )));
             }
+            job.ensure_open()?;
             if job.publish.as_ref().is_some_and(|p| p.status != "failed") {
                 return Err(other("this job is already published or being published"));
             }
@@ -511,6 +552,39 @@ impl Board {
         })
     }
 
+    /// Puts `agent`'s claim on `role` back to open (an agent that stops before submitting).
+    /// Does nothing when the task is not claimed by `agent`.
+    pub fn release_task(&self, id: &str, role: &str, agent: &str) -> Result<VideoJob> {
+        valid_role(role)?;
+        let agent = valid_agent(agent)?;
+        self.update(id, now(), |job| {
+            let t = job.task_mut(role)?;
+            if t.status == "claimed" && t.agent.as_deref() == Some(agent.as_str()) {
+                // A task that was done before the claim keeps its old result and goes back to done.
+                t.status = if t.result.is_some() { "done".into() } else { "open".into() };
+                if t.result.is_none() {
+                    t.agent = None;
+                }
+                t.claimed_at = None;
+            }
+            Ok(())
+        })
+    }
+
+    /// Cancels a job: no more claims, results, renders or uploads. Cancelling twice is fine.
+    pub fn cancel_job(&self, id: &str) -> Result<VideoJob> {
+        let at = now();
+        self.update(id, at, |job| {
+            if job.publish.as_ref().is_some_and(|p| p.status == "uploading") {
+                return Err(other("the job is being uploaded to YouTube; wait for the upload to finish"));
+            }
+            if job.cancelled_at.is_none() {
+                job.cancelled_at = Some(at);
+            }
+            Ok(())
+        })
+    }
+
     /// Records the rendered edit of a job.
     pub fn set_rendered(&self, id: &str, path: &str, total_s: f64, plan: &EditPlan) -> Result<VideoJob> {
         let at = now();
@@ -522,6 +596,7 @@ impl Board {
 
     /// What `publish_video` would upload, or why it may not.
     pub fn publish_plan(&self, job: &VideoJob, privacy: &str) -> Result<PublishPlan> {
+        job.ensure_open()?;
         if !PRIVACY_VALUES.contains(&privacy) {
             return Err(other(format!("privacy must be private, unlisted or public, not {privacy:?}")));
         }
@@ -714,6 +789,16 @@ pub struct CrewTaskView {
 pub struct VideoJobView {
     pub id: String,
     pub prompt: String,
+    /// "16:9", "9:16" or "1:1".
+    pub aspect: String,
+    /// Number of clips the job names.
+    pub clip_count: u32,
+    /// Where the job stands, in plain words: see [`job_status`].
+    pub status: String,
+    /// True while agents may still change the job (not cancelled, not published).
+    pub active: bool,
+    /// "you" when the job was started in the app.
+    pub created_by: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
     pub version: u64,
@@ -728,9 +813,15 @@ pub struct VideoJobView {
 
 impl VideoJobView {
     pub fn from_job(j: &VideoJob, at: i64) -> VideoJobView {
+        let status = job_status(j);
         VideoJobView {
             id: j.id.clone(),
             prompt: j.prompt.clone(),
+            aspect: j.aspect.clone(),
+            clip_count: j.clips.len() as u32,
+            active: !matches!(status.as_str(), "cancelled" | "published"),
+            status,
+            created_by: j.created_by.clone(),
             created_at: j.created_at,
             updated_at: j.updated_at,
             version: j.version,
@@ -753,6 +844,34 @@ impl VideoJobView {
             publish_error: j.publish.as_ref().and_then(|p| p.error.clone()),
         }
     }
+}
+
+/// Where a job stands, one of: "cancelled", "published", "uploading", "upload failed", "rendered"
+/// (the current plan is rendered), "plan ready" (the editor made a plan), "working" (an agent claimed
+/// or finished a task) or "waiting" (no agent has started).
+pub fn job_status(j: &VideoJob) -> String {
+    if j.is_cancelled() {
+        return "cancelled".into();
+    }
+    match j.publish.as_ref().map(|p| p.status.as_str()) {
+        Some("done") => return "published".into(),
+        Some("uploading") => return "uploading".into(),
+        Some("failed") => return "upload failed".into(),
+        _ => {}
+    }
+    let plan = j.editor_plan();
+    if let (Some(r), Some(p)) = (&j.rendered, &plan) {
+        if &r.plan == p {
+            return "rendered".into();
+        }
+    }
+    if plan.is_some() {
+        return "plan ready".into();
+    }
+    if j.tasks.iter().any(|t| t.status != "open") {
+        return "working".into();
+    }
+    "waiting".into()
 }
 
 /// The newest `limit` video jobs, for the Agents screen.

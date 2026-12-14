@@ -1,6 +1,6 @@
 //! Agent editing studio: non-destructive edit plans that an agent proposes and Kshan renders.
 //!
-//! An `EditPlan` is plain JSON: an output name, an aspect ("16:9" or "9:16") and an ordered list of
+//! An `EditPlan` is plain JSON: an output name, an aspect ("16:9", "9:16" or "1:1") and an ordered list of
 //! segments, each a local clip with an in and out point in seconds. Validation checks every segment
 //! against the clip itself (ffprobe); rendering trims each segment and joins them in one ffmpeg run
 //! (argument vector, never a shell) into `<data dir>/exports/studio/`. Sources are only read.
@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// Aspects a plan may ask for: wide, vertical and square.
+pub const ASPECTS: [&str; 3] = ["16:9", "9:16", "1:1"];
 /// Most segments one plan may have.
 pub const MAX_SEGMENTS: usize = 20;
 /// Longest edit, in seconds (10 minutes).
@@ -41,7 +43,7 @@ pub struct EditSegment {
 pub struct EditPlan {
     /// Output file name without extension: letters, digits, spaces, `-`, `_` and `.`.
     pub name: String,
-    /// "16:9" (1920x1080) or "9:16" (1080x1920, centre crop).
+    /// "16:9" (1920x1080), "9:16" (1080x1920, centre crop) or "1:1" (1080x1080, centre crop).
     pub aspect: String,
     pub segments: Vec<EditSegment>,
 }
@@ -106,8 +108,8 @@ pub fn check_plan_with(
             "name must be 1 to {MAX_NAME_CHARS} characters of letters, digits, spaces, '-', '_' or '.', not starting with '.'"
         ));
     }
-    if !matches!(plan.aspect.as_str(), "16:9" | "9:16") {
-        errors.push(format!("aspect must be \"16:9\" or \"9:16\", not {:?}", plan.aspect));
+    if !ASPECTS.contains(&plan.aspect.as_str()) {
+        errors.push(format!("aspect must be \"16:9\", \"9:16\" or \"1:1\", not {:?}", plan.aspect));
     }
     if plan.segments.is_empty() {
         errors.push("an edit needs at least one segment".into());
@@ -177,12 +179,19 @@ fn free_output(dir: &Path, name: &str) -> PathBuf {
 
 /// ffmpeg arguments (without the output file) for a checked plan.
 fn render_args(c: &CheckedPlan, enc: &[String]) -> Vec<String> {
-    let (w, h) = if c.plan.aspect == "9:16" { (1080, 1920) } else { (1920, 1080) };
+    let (w, h) = match c.plan.aspect.as_str() {
+        "9:16" => (1080, 1920),
+        "1:1" => (1080, 1080),
+        _ => (1920, 1080),
+    };
     let fit = if c.plan.aspect == "9:16" {
         // Centre crop to 9:16, then scale.
         format!(
             "crop=w='min(iw,trunc(ih*9/16/2)*2)':h='min(ih,trunc(iw*16/9/2)*2)':x='(iw-ow)/2':y='(ih-oh)/2',scale={w}:{h}"
         )
+    } else if c.plan.aspect == "1:1" {
+        // Centre crop to a square, then scale.
+        format!("crop=w='trunc(min(iw,ih)/2)*2':h='trunc(min(iw,ih)/2)*2':x='(iw-ow)/2':y='(ih-oh)/2',scale={w}:{h}")
     } else {
         format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2")
     };

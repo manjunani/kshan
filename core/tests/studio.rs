@@ -64,6 +64,8 @@ fn invalid_plans_list_every_problem() {
         assert!(errors(&plan(bad, "16:9", ok())).iter().any(|e| e.starts_with("name")), "{bad:?}");
     }
     assert!(errors(&plan("ok", "4:3", ok()))[0].contains("aspect"));
+    // Square is allowed.
+    assert!(check_plan_with(&plan("ok", "1:1", ok()), fake_probe).is_ok());
 
     // Segment counts.
     assert!(errors(&plan("ok", "16:9", vec![]))[0].contains("at least one segment"));
@@ -100,7 +102,7 @@ fn invalid_plans_list_every_problem() {
     assert!(errors(&plan("ok", "16:9", over))[0].contains("at most 600 s"));
 
     // Several problems come back together.
-    let e = errors(&plan("", "1:1", vec![seg(&a, 4.0, 2.0), seg(&t.path().join("gone.mp4"), 0.0, 1.0)]));
+    let e = errors(&plan("", "4:3", vec![seg(&a, 4.0, 2.0), seg(&t.path().join("gone.mp4"), 0.0, 1.0)]));
     assert_eq!(e.len(), 4, "{e:?}");
 }
 
