@@ -256,43 +256,8 @@ struct AddDestinationSheet: View {
     }
 }
 
-/// Which destinations hold a verified copy of a clip. Cached per refresh.
-@MainActor
-final class BackupBadgeCache: ObservableObject {
-    static let shared = BackupBadgeCache()
-    @Published private(set) var version = 0
-    private var names: [String: String] = [:]
-    private var cache: [String: [String]] = [:]
-
-    func invalidate() { cache = [:]; names = [:]; version += 1 }
-
-    func copies(_ path: String) -> [String] {
-        if let c = cache[path] { return c }
-        if names.isEmpty, let ds = try? listDestinations() { names = Dictionary(uniqueKeysWithValues: ds.map { ($0.id, $0.name) }) }
-        let ids = (try? clipCopies(paths: [path]))?.first?.verifiedDestinationIds ?? []
-        let n = ids.map { names[$0] ?? $0 }
-        cache[path] = n
-        return n
-    }
-}
-
-struct BackupBadges: View {
-    let path: String
-    @ObservedObject private var cache = BackupBadgeCache.shared
-
-    var body: some View {
-        let names = cache.copies(path)
-        HStack(spacing: 4) {
-            if names.isEmpty {
-                Label("Not backed up", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
-            } else {
-                ForEach(names, id: \.self) { Label($0, systemImage: "checkmark.seal.fill").foregroundStyle(.green).help("A verified copy is in this backup") }
-            }
-        }
-        .font(.callout)
-        .labelStyle(.titleAndIcon)
-    }
-}
+/// The backup status of clips now lives in BackupStatusStore (loaded once, off the main thread).
+typealias BackupBadgeCache = BackupStatusStore
 
 func clipHasVerifiedCopy(_ path: String) -> Bool {
     (try? hasVerifiedCopy(path: path)) ?? false
