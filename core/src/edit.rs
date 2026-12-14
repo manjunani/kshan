@@ -69,6 +69,56 @@ pub fn ffprobe_path() -> PathBuf {
     tool("CAMHUB_FFPROBE", "ffprobe")
 }
 
+/// Niceness of background ffmpeg/ffprobe work (renders, analysis, thumbnails), so the app and
+/// the rest of the Mac stay responsive. Live streaming and the viewfinder keep normal priority.
+pub const FF_NICE: i32 = 10;
+
+/// A command for `program` (ffmpeg or ffprobe) that runs at niceness [`FF_NICE`].
+pub fn ff_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new(program);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setpriority is async-signal-safe; the closure touches nothing else.
+        unsafe {
+            c.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS, 0, FF_NICE);
+                Ok(())
+            });
+        }
+    }
+    c
+}
+
+/// Runs `cmd` with stdout piped, checking `cancelled` every 100 ms and killing the process when
+/// it returns true. Returns (success, stdout), or None when it could not start or was cancelled.
+pub fn output_cancellable(cmd: &mut Command, cancelled: &dyn Fn() -> bool) -> Option<(bool, Vec<u8>)> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = stdout.read_to_end(&mut v);
+        v
+    });
+    loop {
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            return None;
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => return Some((st.success(), reader.join().unwrap_or_default())),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
 fn ff_err(msg: impl Into<String>) -> CamError {
     CamError::Ffmpeg { msg: msg.into() }
 }
@@ -90,7 +140,7 @@ fn parse_rate(s: &str) -> f64 {
 
 /// Reads duration, size, frame rate, codec and bitrate of the first video stream.
 pub fn probe_path(path: &Path) -> Result<ProbeInfo> {
-    let out = Command::new(ffprobe_path())
+    let out = ff_command(ffprobe_path())
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
         .output()
@@ -132,8 +182,8 @@ pub fn probe_path(path: &Path) -> Result<ProbeInfo> {
 
 /// Runs ffmpeg with `-progress pipe:1`, reporting `out_time_us` against `total_us`.
 fn run_ffmpeg(args: &[String], total_us: u64, sink: &dyn ProgressSink) -> Result<()> {
-    let mut child = Command::new(ffmpeg_path())
-        .args(["-hide_banner", "-nostdin", "-y", "-nostats", "-progress", "pipe:1"])
+    let mut child = ff_command(ffmpeg_path())
+        .args(["-hide_banner", "-nostdin", "-y", "-nostats", "-progress", "pipe:1", "-threads", "4"])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -198,7 +248,7 @@ pub fn videotoolbox_args(codec: &str, kbps: u64) -> Vec<String> {
 
 /// Fails with a clear message when this ffmpeg has no VideoToolbox encoder `codec`.
 pub fn require_videotoolbox(codec: &str) -> Result<()> {
-    let out = Command::new(ffmpeg_path())
+    let out = ff_command(ffmpeg_path())
         .args(["-hide_banner", "-encoders"])
         .stdin(Stdio::null())
         .output()
@@ -338,7 +388,7 @@ pub fn export_vertical_path(
 /// into one MP4 (video copied, audio AAC), ending at the shorter of the two.
 #[uniffi::export]
 pub fn mux_take(video: String, audio: String, output: String) -> Result<()> {
-    let status = std::process::Command::new(ffmpeg_path())
+    let status = ff_command(ffmpeg_path())
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
         .args(["-i", &video, "-i", &audio])
         .args(["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", &output])

@@ -1,6 +1,7 @@
 //! App log file: errors shown to the user and Rust panics are appended to
 //! ~/Library/Logs/Kshan/kshan.log (folder overridable with CAMHUB_LOG_DIR) as
-//! "<RFC3339 time> [context] message".
+//! "<RFC3339 time> [context] message". Past 5 MB the file is renamed to kshan.log.1 (replacing
+//! the previous one) and a new one is started.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -8,6 +9,9 @@ use std::sync::{Mutex, Once};
 
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 static PANIC_HOOK: Once = Once::new();
+
+/// Size at which kshan.log is rotated to kshan.log.1.
+pub const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 fn log_dir() -> PathBuf {
     if let Ok(d) = std::env::var("CAMHUB_LOG_DIR") {
@@ -33,6 +37,9 @@ fn append(context: &str, msg: &str) {
     let path = log_file();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
+    }
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
+        let _ = std::fs::rename(&path, log_dir().join("kshan.log.1"));
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = f.write_all(line.as_bytes());

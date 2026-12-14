@@ -12,12 +12,12 @@
 
 use crate::common::ProgressSink;
 use crate::djisrt::{parse_srt, FlightSample};
-use crate::edit::{ffmpeg_path, ffprobe_path, probe_path};
+use crate::edit::{ff_command, ffmpeg_path, ffprobe_path, output_cancellable, probe_path};
 use crate::error::{CamError, Result};
 use crate::gpmf::for_each_klv;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 
 /// Width of one analysis window in seconds.
@@ -189,25 +189,21 @@ fn speed_windows(log: &[FlightSample], n: usize) -> Vec<f64> {
 
 // ---- audio ----
 
-/// RMS level (dBFS) of each 0.5 s window of the first audio track; empty when there is none.
-pub fn audio_levels(path: &Path) -> Vec<f64> {
+/// RMS level (dBFS) of each 0.5 s window of the first audio track; empty when there is none
+/// or when `cancelled` turns true (ffmpeg is then killed).
+pub fn audio_levels(path: &Path, cancelled: &dyn Fn() -> bool) -> Vec<f64> {
     let rate = 8000;
     let filter = format!(
         "aresample={rate},aformat=channel_layouts=mono,asetnsamples=n={}:p=0,\
          astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
         (rate as f64 * STEP_S) as u32
     );
-    let out = Command::new(ffmpeg_path())
-        .args(["-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
+    let mut cmd = ff_command(ffmpeg_path());
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "4", "-i"])
         .arg(path)
-        .args(["-vn", "-map", "0:a:0", "-af", &filter, "-f", "null", "-"])
-        .stdin(Stdio::null())
-        .output();
-    let Ok(out) = out else { return vec![] };
-    if !out.status.success() {
-        return vec![];
-    }
-    String::from_utf8_lossy(&out.stdout)
+        .args(["-vn", "-map", "0:a:0", "-af", &filter, "-f", "null", "-"]);
+    let Some((true, stdout)) = output_cancellable(&mut cmd, cancelled) else { return vec![] };
+    String::from_utf8_lossy(&stdout)
         .lines()
         .filter_map(|l| l.strip_prefix("lavfi.astats.Overall.RMS_level="))
         .map(|v| v.trim().parse::<f64>().ok().filter(|x| x.is_finite()).unwrap_or(-120.0).max(-120.0))
@@ -232,25 +228,23 @@ fn normalise_audio(db: &[f64]) -> Vec<f64> {
 
 // ---- telemetry from the clip itself ----
 
-/// The GPMF track of a GoPro MP4 ("gpmd" data stream), when the file has one.
-fn embedded_gpmf(path: &Path) -> Option<Vec<u8>> {
-    let probe = Command::new(ffprobe_path())
+/// The GPMF track of a GoPro MP4 ("gpmd" data stream), when the file has one. None also when
+/// `cancelled` turns true (the tool is then killed).
+fn embedded_gpmf(path: &Path, cancelled: &dyn Fn() -> bool) -> Option<Vec<u8>> {
+    let mut probe = ff_command(ffprobe_path());
+    probe
         .args(["-v", "error", "-show_entries", "stream=index,codec_tag_string", "-of", "csv=p=0"])
-        .arg(path)
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    let idx = String::from_utf8_lossy(&probe.stdout)
+        .arg(path);
+    let (_, probe_out) = output_cancellable(&mut probe, cancelled)?;
+    let idx = String::from_utf8_lossy(&probe_out)
         .lines()
         .find_map(|l| l.split_once(',').filter(|(_, tag)| tag.trim() == "gpmd").map(|(i, _)| i.trim().to_string()))?;
-    let out = Command::new(ffmpeg_path())
-        .args(["-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
+    let mut cmd = ff_command(ffmpeg_path());
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
         .arg(path)
-        .args(["-map", &format!("0:{idx}"), "-c", "copy", "-f", "rawvideo", "pipe:1"])
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    (out.status.success() && !out.stdout.is_empty()).then_some(out.stdout)
+        .args(["-map", &format!("0:{idx}"), "-c", "copy", "-f", "rawvideo", "pipe:1"]);
+    let (ok, out) = output_cancellable(&mut cmd, cancelled)?;
+    (ok && !out.is_empty()).then_some(out)
 }
 
 // ---- scoring and peaks ----
@@ -380,7 +374,7 @@ pub fn find_highlights_path(
 ) -> Result<Vec<Highlight>> {
     let label = || "highlights".to_string();
     sink.progress(label(), 0, 3);
-    let gpmf = gpmf.filter(|g| !g.is_empty()).or_else(|| path.is_file().then(|| embedded_gpmf(path)).flatten());
+    let gpmf = gpmf.filter(|g| !g.is_empty()).or_else(|| path.is_file().then(|| embedded_gpmf(path, &|| sink.is_cancelled())).flatten());
     let flight = match flight_log {
         Some(p) => parse_srt(&String::from_utf8_lossy(&std::fs::read(p)?)),
         None => vec![],
@@ -389,7 +383,7 @@ pub fn find_highlights_path(
         return Err(CamError::Other { msg: "highlights cancelled".into() });
     }
     sink.progress(label(), 1, 3);
-    let audio = if path.is_file() { audio_levels(path) } else { vec![] };
+    let audio = if path.is_file() { audio_levels(path, &|| sink.is_cancelled()) } else { vec![] };
     if sink.is_cancelled() {
         return Err(CamError::Other { msg: "highlights cancelled".into() });
     }
@@ -411,7 +405,7 @@ pub fn find_highlights_path(
 // ---- reels ----
 
 pub(crate) fn has_audio(path: &Path) -> bool {
-    Command::new(ffprobe_path())
+    ff_command(ffprobe_path())
         .args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"])
         .arg(path)
         .stdin(Stdio::null())
@@ -507,8 +501,8 @@ pub fn make_reel_path(parts: &[ReelPart], output: &Path, sink: &dyn ProgressSink
 }
 
 fn run_ffmpeg(args: &[String], total_us: u64, sink: &dyn ProgressSink) -> Result<()> {
-    let mut child = Command::new(ffmpeg_path())
-        .args(["-hide_banner", "-nostdin", "-y", "-nostats", "-progress", "pipe:1"])
+    let mut child = ff_command(ffmpeg_path())
+        .args(["-hide_banner", "-nostdin", "-y", "-nostats", "-progress", "pipe:1", "-threads", "4"])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

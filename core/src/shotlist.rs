@@ -5,14 +5,14 @@
 
 use crate::claude::ClaudeClient;
 use crate::common::{data_dir, ProgressSink};
-use crate::edit::{ffmpeg_path, ffprobe_path, probe_path, require_videotoolbox, videotoolbox_args};
+use crate::edit::{ff_command, ffmpeg_path, ffprobe_path, probe_path, require_videotoolbox, videotoolbox_args};
 use crate::error::{CamError, Result};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 
 const MIN_SHOTS: usize = 5;
@@ -302,7 +302,7 @@ fn ff_err(msg: impl Into<String>) -> CamError {
 }
 
 fn has_audio(path: &Path) -> Result<bool> {
-    let out = Command::new(ffprobe_path())
+    let out = ff_command(ffprobe_path())
         .args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"])
         .arg(path)
         .output()
@@ -364,8 +364,8 @@ pub fn join_clips(clips: &[String], output: &Path, sink: &dyn ProgressSink) -> R
     args.push(tmp.to_string_lossy().into_owned());
 
     let total_us = (total_s * 1e6) as u64;
-    let mut child = Command::new(ffmpeg_path())
-        .args(["-hide_banner", "-nostdin", "-y", "-nostats", "-progress", "pipe:1"])
+    let mut child = ff_command(ffmpeg_path())
+        .args(["-hide_banner", "-nostdin", "-y", "-nostats", "-progress", "pipe:1", "-threads", "4"])
         .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

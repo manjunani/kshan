@@ -3,10 +3,10 @@
 //! ffprobe tags, and reads duration, size and frame rate with ffprobe.
 
 use crate::camera::MediaKind;
-use crate::edit::{ffmpeg_path, ffprobe_path, probe_path};
+use crate::edit::{ff_command, ffmpeg_path, ffprobe_path, probe_path};
 use crate::error::{CamError, Result};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// How deep `import_folder` descends below the chosen folder.
 pub const MAX_DEPTH: usize = 4;
@@ -90,7 +90,7 @@ fn is_gopro_name(name: &str) -> bool {
 
 /// Format and stream tags as one lowercase string, for brand sniffing.
 fn tags_text(path: &Path) -> String {
-    let out = Command::new(ffprobe_path())
+    let out = ff_command(ffprobe_path())
         .args(["-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "default=nw=1"])
         .arg(path)
         .stdin(Stdio::null())
@@ -182,15 +182,47 @@ pub fn import_folder_path(dir: &Path) -> Result<Vec<ImportedClip>> {
     Ok(out)
 }
 
-/// One JPEG frame at 10% of the clip, 320 px wide (photos are scaled as they are).
+/// Cache file of a thumbnail: `data_dir()/thumbs/<sha256 of path, mtime and size>.jpg`. None
+/// when the file cannot be read.
+fn thumb_cache_file(path: &Path) -> Option<std::path::PathBuf> {
+    use sha2::{Digest, Sha256};
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let key = format!("{}\u{1f}{mtime}\u{1f}{}", path.display(), meta.len());
+    Some(crate::common::data_dir().join("thumbs").join(format!("{}.jpg", hex::encode(Sha256::digest(key.as_bytes())))))
+}
+
+/// One JPEG frame at 10% of the clip, 320 px wide (photos are scaled as they are). Cached on
+/// disk by path, modification time and size, so a changed file gets a new thumbnail.
 pub fn thumbnail_path(path: &Path) -> Result<Vec<u8>> {
-    let mut cmd = Command::new(ffmpeg_path());
-    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+    let cache = thumb_cache_file(path);
+    if let Some(jpeg) = cache.as_ref().and_then(|c| std::fs::read(c).ok()).filter(|j| !j.is_empty()) {
+        return Ok(jpeg);
+    }
+    let jpeg = render_thumbnail(path)?;
+    if let Some(c) = cache {
+        if let Some(dir) = c.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = c.with_extension("jpg.tmp");
+        if std::fs::write(&tmp, &jpeg).is_ok() {
+            let _ = std::fs::rename(&tmp, &c);
+        }
+    }
+    Ok(jpeg)
+}
+
+fn render_thumbnail(path: &Path) -> Result<Vec<u8>> {
+    let mut cmd = ff_command(ffmpeg_path());
+    // One decode thread: thumbnails run many at a time in the background.
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1"]);
     if kind_of(&path.to_string_lossy()) == MediaKind::Video {
         let dur = probe_path(path).map(|i| i.duration_s).unwrap_or(0.0);
         if dur > 0.0 {
             cmd.args(["-ss", &format!("{:.3}", dur * 0.1)]);
         }
+        // Decode keyframes only: the nearest keyframe is a fine thumbnail.
+        cmd.args(["-skip_frame", "nokey"]);
     }
     let out = cmd
         .arg("-i")

@@ -84,6 +84,9 @@ pub fn take_jpegs(buf: &mut Vec<u8>, mut on_frame: impl FnMut(Vec<u8>)) {
     }
 }
 
+/// How often the reader re-reads whether Agent Link is on.
+const AGENT_LINK_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl Viewfinder {
     /// ffmpeg listens only on loopback (`local_port`); the camera's packets reach it through the
     /// filtering relay in `start_inner`.
@@ -91,8 +94,11 @@ impl Viewfinder {
         let input = format!("udp://127.0.0.1:{local_port}?fifo_size=1000000&overrun_nonfatal=1");
         let mut cmd = Command::new(ffmpeg_bin());
         cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+            // Hardware decode (falls back to software when unavailable), two threads at most.
+            .args(["-hwaccel", "videotoolbox", "-threads", "2"])
             .args(["-fflags", "nobuffer", "-flags", "low_delay", "-probesize", "500000", "-analyzeduration", "1000000", "-f", "mpegts", "-i", &input])
-            .args(["-map", "0:v", "-an", "-vf", "scale=960:-2", "-fps_mode", "passthrough", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "pipe:1"]);
+            // 12 preview frames a second are plenty.
+            .args(["-map", "0:v", "-an", "-vf", "scale=960:-2", "-r", "12", "-threads", "2", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "pipe:1"]);
         if let Some(path) = self.record_to.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             // Second output: the camera's H.264 stream copied as-is (rehearsal takes).
             cmd.args(["-map", "0:v", "-c:v", "copy", "-f", "mpegts", "-y", &path]);
@@ -113,6 +119,10 @@ impl Viewfinder {
             .spawn(move || {
                 let live_path = live_frame_path();
                 let mut last_write: Option<std::time::Instant> = None;
+                // The live frame is only for Agent Link's snapshot tool: write it only while the
+                // switch is on (checked every few seconds, not per frame).
+                let mut link_on = false;
+                let mut link_checked: Option<std::time::Instant> = None;
                 let mut buf = Vec::with_capacity(512 * 1024);
                 let mut chunk = vec![0u8; 64 * 1024];
                 loop {
@@ -126,7 +136,11 @@ impl Viewfinder {
                         *latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(jpeg);
                         frames.fetch_add(1, Ordering::Relaxed);
                     });
-                    if let Some(jpeg) = newest {
+                    if link_checked.is_none_or(|t| t.elapsed() >= AGENT_LINK_RECHECK) {
+                        link_on = crate::agentlink::store::load_settings().map(|s| s.enabled).unwrap_or(false);
+                        link_checked = Some(std::time::Instant::now());
+                    }
+                    if let Some(jpeg) = newest.filter(|_| link_on) {
                         if last_write.is_none_or(|t| t.elapsed() >= LIVE_FRAME_EVERY) {
                             if let Err(e) = write_live_frame(&live_path, &jpeg) {
                                 log::debug!("cannot save live frame: {e}");

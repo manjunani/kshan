@@ -396,6 +396,38 @@ impl Board {
         Ok(jobs)
     }
 
+    /// About the `limit` newest jobs, newest first: files are ordered by modification time and
+    /// only the first `limit` readable ones are parsed (a job's file changes whenever it does, so
+    /// this lists the recently active jobs without reading every file).
+    pub fn list_recent_jobs(&self, limit: usize) -> Result<Vec<VideoJob>> {
+        let entries = match std::fs::read_dir(&self.dir) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut files: Vec<(std::time::SystemTime, String)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let id = name.strip_suffix(".json").filter(|n| n.starts_with("vj-"))?.to_string();
+                let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                Some((mtime, id))
+            })
+            .collect();
+        files.sort_by(|a, b| b.cmp(a));
+        let mut jobs = Vec::new();
+        for (_, id) in files {
+            if jobs.len() >= limit {
+                break;
+            }
+            if let Ok(j) = self.read(&id) {
+                jobs.push(j);
+            }
+        }
+        jobs.sort_by(|a, b| (b.created_at, &b.id).cmp(&(a.created_at, &a.id)));
+        Ok(jobs)
+    }
+
     /// Claims `role` for `agent` now.
     pub fn claim_task(&self, id: &str, role: &str, agent: &str) -> Result<VideoJob> {
         self.claim_task_at(id, role, agent, now())
@@ -727,7 +759,7 @@ impl VideoJobView {
 #[uniffi::export]
 pub fn list_video_jobs(limit: u32) -> Result<Vec<VideoJobView>> {
     let at = now();
-    Ok(Board::app().list_jobs()?.iter().take(limit.max(1) as usize).map(|j| VideoJobView::from_job(j, at)).collect())
+    Ok(Board::app().list_recent_jobs(limit.max(1) as usize)?.iter().map(|j| VideoJobView::from_job(j, at)).collect())
 }
 
 /// A job as JSON for agents, with the stale-claim rule spelled out.

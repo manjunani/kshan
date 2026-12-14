@@ -4,7 +4,7 @@ use crate::common::data_dir;
 use crate::error::{CamError, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 
-/// Pending rows older than this are marked expired when the app lists them (the asking process died).
+/// Pending rows older than this count as expired (the asking process died).
 const STALE_PENDING_S: i64 = 600;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -47,11 +47,25 @@ pub struct AuditEntry {
     pub note: String,
 }
 
+/// Database files already set up (WAL and tables) by this process.
+fn initialized() -> &'static std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>> {
+    static I: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> =
+        std::sync::OnceLock::new();
+    I.get_or_init(Default::default)
+}
+
 pub(crate) fn open() -> Result<Connection> {
     let dir = data_dir();
-    std::fs::create_dir_all(&dir)?;
-    let conn = Connection::open(dir.join("agentlink.db"))?;
+    let path = dir.join("agentlink.db");
+    let fresh = !initialized().lock().unwrap_or_else(|e| e.into_inner()).contains(&path);
+    if fresh {
+        std::fs::create_dir_all(&dir)?;
+    }
+    let conn = Connection::open(&path)?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
+    if !fresh && path.exists() {
+        return Ok(conn);
+    }
     conn.execute_batch(
         "PRAGMA journal_mode=WAL;
          CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -72,6 +86,7 @@ pub(crate) fn open() -> Result<Connection> {
             result_bytes INTEGER NOT NULL,
             note TEXT NOT NULL);",
     )?;
+    initialized().lock().unwrap_or_else(|e| e.into_inner()).insert(path);
     Ok(conn)
 }
 
@@ -115,18 +130,17 @@ fn approval_row(r: &rusqlite::Row) -> rusqlite::Result<ApprovalRequest> {
     })
 }
 
-/// Requests waiting for Approve or Deny, oldest first. The app polls this every second.
+/// Requests waiting for Approve or Deny, oldest first. The app polls this every second, so this
+/// only reads: rows older than 10 minutes (the asking process died) are left out here and marked
+/// expired when the next request is inserted.
 #[uniffi::export]
 pub fn pending_approvals() -> Result<Vec<ApprovalRequest>> {
     let conn = open()?;
-    conn.execute(
-        "UPDATE approvals SET status = 'expired', decided_at = ?1 WHERE status = 'pending' AND created_at < ?2",
-        params![now(), now() - STALE_PENDING_S],
-    )?;
     let mut st = conn.prepare(
-        "SELECT id, created_at, caller, tool, summary, status FROM approvals WHERE status = 'pending' ORDER BY id",
+        "SELECT id, created_at, caller, tool, summary, status FROM approvals
+         WHERE status = 'pending' AND created_at >= ?1 ORDER BY id",
     )?;
-    let rows = st.query_map([], approval_row)?;
+    let rows = st.query_map(params![now() - STALE_PENDING_S], approval_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
@@ -146,6 +160,10 @@ pub fn decide_approval(id: i64, approve: bool) -> Result<()> {
 
 pub(crate) fn insert_approval(caller: &str, tool: &str, summary: &str) -> Result<i64> {
     let conn = open()?;
+    conn.execute(
+        "UPDATE approvals SET status = 'expired', decided_at = ?1 WHERE status = 'pending' AND created_at < ?2",
+        params![now(), now() - STALE_PENDING_S],
+    )?;
     conn.execute(
         "INSERT INTO approvals (created_at, caller, tool, summary, status) VALUES (?1, ?2, ?3, ?4, 'pending')",
         params![now(), caller, tool, summary],
