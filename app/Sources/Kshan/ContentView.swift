@@ -71,6 +71,8 @@ struct ContentView: View {
                                 .help("\(p.rawValue) (⌘\((Pane.allCases.firstIndex(of: p) ?? 0) + 1))")
                             }
                         }
+                        // Group titles are labels only: clicking one must not hide its pages.
+                        .collapsible(false)
                     }
                 }
                 .listStyle(.sidebar)

@@ -38,6 +38,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Release workflow: the update signing key is only handed to `sign_update`; openssl is set up in an
   earlier step without it.
 
+### Fixed
+- Sidebar groups (Media, Create, Share, Agents, Settings) no longer collapse when their title is
+  clicked, so pages like Camera and Publish can no longer disappear from the sidebar.
+
 ## [0.1.7] - 2026-12-14
 
 ### Changed
