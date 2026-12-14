@@ -77,7 +77,7 @@ pub use space::{human_bytes, BackupPlan, DestinationSpace, FreeSpaceProbe, Statv
 use crate::camera::{Camera, MediaItem};
 use crate::common::{data_dir, ProgressSink};
 use crate::error::{CamError, Result};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -731,12 +731,41 @@ impl BackupManager {
     /// Paths of `clips` that are safe to delete from the camera: each has a verified copy whose
     /// size equals the clip's `size_bytes` on every destination in `destination_ids`, or, when
     /// None, on at least one enabled destination. An empty id list allows nothing.
+    ///
+    /// On folder and SMB destinations the copy is also looked up on disk right now (a regular
+    /// file of the right size at the clip's path); an SMB share that is not mounted cannot be
+    /// checked and does not count. S3 copies are taken from the index.
     pub fn deletable_clips(&self, clips: &[MediaItem], destination_ids: Option<&[String]>) -> Result<Vec<String>> {
         let all = self.list_destinations()?;
         let idx = self.index()?;
+        // Per destination: Some(root) check on disk there, None cannot check (SMB not mounted);
+        // S3 destinations map to None at the outer level (index only).
+        let roots: HashMap<String, Option<Option<PathBuf>>> = all
+            .iter()
+            .map(|d| {
+                let r = match &d.kind {
+                    DestinationKind::Folder { path } => Some(Some(PathBuf::from(path))),
+                    DestinationKind::Smb { url, .. } => Some(smb::mounted_folder(url)),
+                    DestinationKind::S3 { .. } => None,
+                };
+                (d.id.clone(), r)
+            })
+            .collect();
+        let on_disk = |id: &str, c: &MediaItem| -> bool {
+            match roots.get(id) {
+                Some(None) => true,
+                Some(Some(Some(root))) => {
+                    if c.path.split('/').any(|p| p == ".." || p.is_empty()) {
+                        return false;
+                    }
+                    std::fs::symlink_metadata(root.join(&c.path)).is_ok_and(|m| m.is_file() && m.len() == c.size_bytes)
+                }
+                _ => false,
+            }
+        };
         let mut out = Vec::new();
         for c in clips {
-            let has = |id: &str| -> Result<bool> { Ok(idx.verified_size(&c.path, id)? == Some(c.size_bytes)) };
+            let has = |id: &str| -> Result<bool> { Ok(idx.verified_size(&c.path, id)? == Some(c.size_bytes) && on_disk(id, c)) };
             let ok = match destination_ids {
                 Some(ids) => {
                     let mut all_ok = !ids.is_empty();

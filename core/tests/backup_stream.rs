@@ -338,6 +338,30 @@ fn deletable_and_delete_clips() {
 }
 
 #[test]
+fn delete_rechecks_the_copy_on_disk() {
+    let (tmp, m) = manager();
+    let src = FakeSource::new(&tmp.path().join("camera"));
+    for i in 0..3 {
+        src.add(&format!("100GOPRO/GX01{:04}.MP4", 1790 + i), &bytes(i + 40, 150_000));
+    }
+    let a = folder(tmp.path(), "a");
+    m.add_folder_destination("A".into(), a.to_string_lossy().into()).unwrap();
+    let all = paths(&src);
+    m.run_backup_to(&src, None, None, &Rec::default()).unwrap();
+    let items = src.list().unwrap();
+    assert_eq!(m.deletable_clips(&items, None).unwrap(), all, "all three checked and on disk");
+
+    // The index still says verified, but one copy is gone and one was cut short.
+    std::fs::remove_file(a.join(&all[0])).unwrap();
+    std::fs::OpenOptions::new().write(true).open(a.join(&all[1])).unwrap().set_len(10).unwrap();
+    assert_eq!(m.deletable_clips(&items, None).unwrap(), all[2..].to_vec());
+    let r = m.delete_clips(&src, &all, true).unwrap();
+    assert_eq!(r.deleted, all[2..].to_vec());
+    assert_eq!(r.skipped, all[..2].to_vec());
+    assert!(src.root.join(&all[0]).exists() && src.root.join(&all[1]).exists(), "clips without a copy on disk stay");
+}
+
+#[test]
 fn delete_requests_wait_for_the_owner() {
     let (tmp, m) = manager();
     let src = FakeSource::new(&tmp.path().join("camera"));

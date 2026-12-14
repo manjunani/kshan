@@ -304,6 +304,7 @@ fn ff_err(msg: impl Into<String>) -> CamError {
 fn has_audio(path: &Path) -> Result<bool> {
     let out = ff_command(ffprobe_path())
         .args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"])
+        .args(crate::edit::LOCAL_FILES_ONLY)
         .arg(path)
         .output()
         .map_err(|e| ff_err(format!("cannot run ffprobe: {e}")))?;
@@ -325,6 +326,7 @@ pub fn join_clips(clips: &[String], output: &Path, sink: &dyn ProgressSink) -> R
         let path = Path::new(clip);
         let info = probe_path(path)?;
         total_s += info.duration_s;
+        args.extend(crate::edit::LOCAL_FILES_ONLY.map(String::from));
         args.extend(["-i".into(), clip.clone()]);
         let v_in = next_input;
         next_input += 1;

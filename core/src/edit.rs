@@ -69,6 +69,11 @@ pub fn ffprobe_path() -> PathBuf {
     tool("CAMHUB_FFPROBE", "ffprobe")
 }
 
+/// Input options that let ffmpeg/ffprobe open only local files (no http, tcp, pipe, concat or
+/// other protocols an agent-supplied path could smuggle in). Put before each `-i` of a local file
+/// (and before the input of ffprobe); never used for live or viewfinder inputs.
+pub const LOCAL_FILES_ONLY: [&str; 2] = ["-protocol_whitelist", "file"];
+
 /// Niceness of background ffmpeg/ffprobe work (renders, analysis, thumbnails), so the app and
 /// the rest of the Mac stay responsive. Live streaming and the viewfinder keep normal priority.
 pub const FF_NICE: i32 = 10;
@@ -142,6 +147,7 @@ fn parse_rate(s: &str) -> f64 {
 pub fn probe_path(path: &Path) -> Result<ProbeInfo> {
     let out = ff_command(ffprobe_path())
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
+        .args(LOCAL_FILES_ONLY)
         .arg(path)
         .output()
         .map_err(|e| ff_err(format!("cannot run ffprobe: {e}")))?;
@@ -337,7 +343,8 @@ fn trim_with_codec(
     let input = input.to_string_lossy().into_owned();
     export_vt(output, (dur * 1e6) as u64, sink, enc, |enc| {
         let mut a = vec![
-            s("-ss"), format!("{start_s:.6}"), s("-i"), input.clone(), s("-t"), format!("{dur:.6}"),
+            s("-ss"), format!("{start_s:.6}"), s(LOCAL_FILES_ONLY[0]), s(LOCAL_FILES_ONLY[1]),
+            s("-i"), input.clone(), s("-t"), format!("{dur:.6}"),
             s("-map"), s("0:v:0"), s("-map"), s("0:a:0?"), s("-c:v"),
         ];
         a.extend(enc.iter().cloned());
@@ -370,7 +377,8 @@ pub fn export_vertical_path(
     let input = input.to_string_lossy().into_owned();
     export_vt(output, (dur * 1e6) as u64, sink, enc, |enc| {
         let mut a = vec![
-            s("-ss"), format!("{start_s:.6}"), s("-i"), input.clone(), s("-t"), format!("{dur:.6}"),
+            s("-ss"), format!("{start_s:.6}"), s(LOCAL_FILES_ONLY[0]), s(LOCAL_FILES_ONLY[1]),
+            s("-i"), input.clone(), s("-t"), format!("{dur:.6}"),
             s("-map"), s("0:v:0"), s("-map"), s("0:a:0?"), s("-vf"), filter.clone(), s("-c:v"),
         ];
         a.extend(enc.iter().cloned());

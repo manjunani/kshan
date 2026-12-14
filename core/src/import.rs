@@ -3,7 +3,7 @@
 //! ffprobe tags, and reads duration, size and frame rate with ffprobe.
 
 use crate::camera::MediaKind;
-use crate::edit::{ff_command, ffmpeg_path, ffprobe_path, probe_path};
+use crate::edit::{ff_command, ffmpeg_path, ffprobe_path, probe_path, LOCAL_FILES_ONLY};
 use crate::error::{CamError, Result};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -92,6 +92,7 @@ fn is_gopro_name(name: &str) -> bool {
 fn tags_text(path: &Path) -> String {
     let out = ff_command(ffprobe_path())
         .args(["-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "default=nw=1"])
+        .args(LOCAL_FILES_ONLY)
         .arg(path)
         .stdin(Stdio::null())
         .output();
@@ -225,6 +226,7 @@ fn render_thumbnail(path: &Path) -> Result<Vec<u8>> {
         cmd.args(["-skip_frame", "nokey"]);
     }
     let out = cmd
+        .args(LOCAL_FILES_ONLY)
         .arg("-i")
         .arg(path)
         .args(["-frames:v", "1", "-vf", "scale=320:-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "pipe:1"])

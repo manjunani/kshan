@@ -12,7 +12,7 @@
 
 use crate::common::ProgressSink;
 use crate::djisrt::{parse_srt, FlightSample};
-use crate::edit::{ff_command, ffmpeg_path, ffprobe_path, output_cancellable, probe_path};
+use crate::edit::{ff_command, ffmpeg_path, ffprobe_path, output_cancellable, probe_path, LOCAL_FILES_ONLY};
 use crate::error::{CamError, Result};
 use crate::gpmf::for_each_klv;
 use std::io::{BufRead, BufReader, Read};
@@ -199,7 +199,9 @@ pub fn audio_levels(path: &Path, cancelled: &dyn Fn() -> bool) -> Vec<f64> {
         (rate as f64 * STEP_S) as u32
     );
     let mut cmd = ff_command(ffmpeg_path());
-    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "4", "-i"])
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "4"])
+        .args(LOCAL_FILES_ONLY)
+        .arg("-i")
         .arg(path)
         .args(["-vn", "-map", "0:a:0", "-af", &filter, "-f", "null", "-"]);
     let Some((true, stdout)) = output_cancellable(&mut cmd, cancelled) else { return vec![] };
@@ -234,13 +236,16 @@ fn embedded_gpmf(path: &Path, cancelled: &dyn Fn() -> bool) -> Option<Vec<u8>> {
     let mut probe = ff_command(ffprobe_path());
     probe
         .args(["-v", "error", "-show_entries", "stream=index,codec_tag_string", "-of", "csv=p=0"])
+        .args(LOCAL_FILES_ONLY)
         .arg(path);
     let (_, probe_out) = output_cancellable(&mut probe, cancelled)?;
     let idx = String::from_utf8_lossy(&probe_out)
         .lines()
         .find_map(|l| l.split_once(',').filter(|(_, tag)| tag.trim() == "gpmd").map(|(i, _)| i.trim().to_string()))?;
     let mut cmd = ff_command(ffmpeg_path());
-    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
+    cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error"])
+        .args(LOCAL_FILES_ONLY)
+        .arg("-i")
         .arg(path)
         .args(["-map", &format!("0:{idx}"), "-c", "copy", "-f", "rawvideo", "pipe:1"]);
     let (ok, out) = output_cancellable(&mut cmd, cancelled)?;
@@ -407,6 +412,7 @@ pub fn find_highlights_path(
 pub(crate) fn has_audio(path: &Path) -> bool {
     ff_command(ffprobe_path())
         .args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"])
+        .args(LOCAL_FILES_ONLY)
         .arg(path)
         .stdin(Stdio::null())
         .output()
@@ -448,7 +454,9 @@ pub fn make_reel_path(parts: &[ReelPart], output: &Path, sink: &dyn ProgressSink
     let mut total_s = 0.0;
     for (i, (path, start, len)) in plan.iter().enumerate() {
         total_s += len;
-        args.extend(["-ss".into(), format!("{start:.3}"), "-t".into(), format!("{len:.3}"), "-i".into(), path.clone()]);
+        args.extend(["-ss".into(), format!("{start:.3}"), "-t".into(), format!("{len:.3}")]);
+        args.extend(LOCAL_FILES_ONLY.map(String::from));
+        args.extend(["-i".into(), path.clone()]);
         let v_in = next;
         next += 1;
         let a_label = if has_audio(Path::new(path)) {
