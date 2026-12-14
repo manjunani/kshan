@@ -255,6 +255,10 @@ Plans the shots for a story, then checks which ones you already have.
   **Cloud storage (S3)**. A [network drive](glossary.md#nas-network-drive) is a storage box on your home or
   office network; [cloud storage](glossary.md#cloud-storage-s3) is online storage such as Backblaze
   B2 or Amazon S3. Setup for both is in [Accounts setup](accounts-setup.md#nas-smb).
+- **Back up from:** above the clip list, choose **Camera (USB)** or any SD card, drone card or
+  folder you added in Library (it says **not connected** when the card is out). With no camera
+  connected, the page starts on the first card that is plugged in. Everything below works the same
+  for a card: filters, picking, the bottom bar, progress and the finish popup.
 - **Clips on the camera:** a list with a thumbnail, name, date and size for each clip, plus a chip
   for each chosen destination that shows whether that destination has a checked copy. Filter with
   **Not backed up**, **All** or **Backed up**.
@@ -287,6 +291,20 @@ On S3, clips over 16 MB are sent in parts, and an interrupted upload resumes whe
 If a backup to a folder or network drive is interrupted (Kshan quits, the Mac sleeps or the cable
 comes out), the next backup picks up the clip where it stopped instead of starting it again.
 Half-copied leftovers that can no longer be used are cleaned up on their own.
+
+**Backing up an SD card or folder (no camera needed):** put the card in a card reader, add it in
+Library (or click **Add card** on the banner that appears when a card with a DCIM folder is plugged
+in; nothing is copied until you choose to). Then pick it under **Back up from**, or pick files in
+Library's card view and click **Back up (N)**. Copies go to `<destination>/<card name>/<folders on
+the card>`, for example `Backup/Untitled-1A2B3C4D/DCIM/100GOPRO/GX011483.MP4`: the name of the card
+plus the start of its volume ID, so two cards both called "Untitled" never mix, and the same card
+put in again is recognised. A folder on the Mac uses its folder name plus a short code. DJI flight
+logs (.SRT) are copied with the videos. Each card file in Library shows **Backed up**, **On 1 of 2**
+or **Not backed up**, by the same rule as camera clips. To free space, **Move backed-up files to
+the Trash…** moves files that have a checked copy on every switched-on destination to the Trash on
+that card; you can still put them back from the Trash, and the space frees up when you empty it.
+Card copies and camera copies are tracked separately: a clip backed up from the camera and later
+from its card in a reader is copied twice.
 
 ## Publish
 

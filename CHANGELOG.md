@@ -11,6 +11,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Automatic updates: **Kshan → Check for Updates…** and **Settings → Updates** (check daily, on by
   default; download and install automatically, off by default). Updates must carry the Kshan EdDSA
   signature; see [docs/updates.md](docs/updates.md).
+- Back up from an SD card reader, a drone's card or any folder, with no camera connected: a
+  **Back up from** picker on the Backup page, **Back up (N)** and backup chips in Library's card view,
+  backed-up files moved to the Trash on request, and a banner offering to add a newly inserted card.
 
 ## [0.1.7] - 2026-12-14
 
