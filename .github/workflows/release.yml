@@ -101,32 +101,45 @@ jobs:
           # LGPL: ship the exact ffmpeg source next to the binary.
           cp vendor/download/ffmpeg-*.tar.xz dist/
 
+      # Tools for the update signature, found (and openssl installed) in a step without the
+      # signing key in its environment, so nothing brew runs can see the key.
+      - name: Find sign_update and openssl
+        run: |
+          SIGN_UPDATE="$(find app/.build/artifacts -type f -path '*/Sparkle/bin/sign_update' | head -n 1)"
+          OPENSSL="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"
+          [ -x "$OPENSSL" ] || { brew install openssl@3 >/dev/null; OPENSSL="$(brew --prefix openssl@3)/bin/openssl"; }
+          echo "SIGN_UPDATE=$SIGN_UPDATE" >> "$GITHUB_ENV"
+          echo "OPENSSL=$OPENSSL" >> "$GITHUB_ENV"
+
       # Sparkle update feed (docs/updates.md). Signs the DMG with the EdDSA private key, checks the
       # signature against the public key inside the built app, and writes dist/appcast.xml with one
-      # item for this release. The private key comes only from the secret and reaches sign_update on
-      # stdin; it is never written to disk or printed. Without the secret, or when the app's
-      # SUPublicEDKey does not match it, the release is still published, just without appcast.xml
-      # (installed copies then keep seeing the previous release as the newest).
+      # item for this release. The private key comes only from the secret: it is moved into an
+      # unexported shell variable at once (so no other program this step runs inherits it),
+      # reaches sign_update on stdin only, and is unset right after. It is never written to disk
+      # or printed. Without the secret, or when the app's SUPublicEDKey does not match it, the
+      # release is still published, just without appcast.xml (installed copies then keep seeing
+      # the previous release as the newest).
       - name: Sign the update and write appcast.xml
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
-          if [ -z "$SPARKLE_ED_PRIVATE_KEY" ]; then
+          ED_KEY="$SPARKLE_ED_PRIVATE_KEY"
+          unset SPARKLE_ED_PRIVATE_KEY
+          if [ -z "$ED_KEY" ]; then
             echo "::warning::SPARKLE_ED_PRIVATE_KEY is not set; skipping appcast.xml (no automatic update for this release)"
             exit 0
           fi
           VERSION="${TAG#v}"
           DMG="dist/Kshan-$VERSION.dmg"
           PLIST="build/Kshan.app/Contents/Info.plist"
-          SIGN_UPDATE="$(find app/.build/artifacts -type f -path '*/Sparkle/bin/sign_update' | head -n 1)"
-          [ -x "$SIGN_UPDATE" ] || { echo "::error::sign_update not found in the Sparkle package"; exit 1; }
-          SIG="$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$SIGN_UPDATE" --ed-key-file - -p "$DMG")"
+          [ -x "$SIGN_UPDATE" ] || { unset ED_KEY; echo "::error::sign_update not found in the Sparkle package"; exit 1; }
+          SIG="$(printf '%s' "$ED_KEY" | "$SIGN_UPDATE" --ed-key-file - -p "$DMG")"
+          unset ED_KEY
           [ -n "$SIG" ] || { echo "::error::sign_update returned no signature"; exit 1; }
 
           # Check the signature the way the installed app will: with the SUPublicEDKey it ships.
           PUB="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$PLIST")"
-          OPENSSL="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"
-          [ -x "$OPENSSL" ] || { brew install openssl@3 >/dev/null; OPENSSL="$(brew --prefix openssl@3)/bin/openssl"; }
+          [ -x "$OPENSSL" ] || { echo "::error::openssl not found"; exit 1; }
           { printf '302a300506032b6570032100' | xxd -r -p; printf '%s' "$PUB" | base64 -D 2>/dev/null || true; } > "$RUNNER_TEMP/pub.der"
           printf '%s' "$SIG" | base64 -D > "$RUNNER_TEMP/sig.raw"
           if ! "$OPENSSL" pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/pub.der" -keyform DER -rawin \
