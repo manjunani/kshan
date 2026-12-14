@@ -13,6 +13,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Picked clips are shared between Library and the Backup page.
 
 ### Fixed
+- Checks on GitHub now run as one job, so a run needs one Mac build machine instead of two and no longer gets stuck in the queue as often.
 - An interrupted backup to a folder or network drive (app quit or crashed, cable pulled) no longer
   starts the clip again from the beginning: the next backup checks the part already copied and
   continues from there. Leftover half-copies (".part" files) are removed once their clip is safely
