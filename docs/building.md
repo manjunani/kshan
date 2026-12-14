@@ -85,12 +85,11 @@ Before sending a pull request, also run `swift build` in `app/`. See
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request, on `macos-15`:
-
-- **Rust core and MCP server:** installs ffmpeg with Homebrew, runs `cargo test -p camhub_core`,
-  builds `camhub-mcp`, and runs `cargo audit`.
-- **SwiftUI app:** runs `PROFILE=debug scripts/build-core.sh`, checks that
-  `app/Sources/CamHubCore/camhub_core.swift` has no uncommitted changes, then `swift build` in `app/`.
+`.github/workflows/ci.yml` runs one job, **Build and test**, on every push to `main` and every pull
+request, on `macos-15` (one job, so each run needs a single macOS runner). In order, it installs
+ffmpeg with Homebrew, runs `cargo test -p camhub_core`, builds `camhub-mcp`, runs
+`PROFILE=debug scripts/build-core.sh`, checks that `app/Sources/CamHubCore/camhub_core.swift` has no
+uncommitted changes, runs `swift build` in `app/`, and runs `cargo audit`.
 
 ## Build the LGPL ffmpeg
 
