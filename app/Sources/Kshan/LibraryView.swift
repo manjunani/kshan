@@ -2,146 +2,533 @@ import SwiftUI
 import AVKit
 import CamHubCore
 
+/// Where the Library shows clips from.
+enum LibrarySource: Hashable {
+    case camera
+    case folder(String)
+    case backups
+}
+
+/// Back up and delete actions on camera clips, shared by the grid, the action bar and the detail pane.
+/// Progress survives switching screens.
+@MainActor
+final class LibraryOps: ObservableObject {
+    static let shared = LibraryOps()
+    struct Outcome { let text: String; let state: StatusState }
+
+    @Published var running: String?
+    @Published var label = ""
+    @Published var done: UInt64 = 0
+    @Published var total: UInt64 = 0
+    @Published var startedAt: Date?
+    @Published var outcome: Outcome?
+    private var reporter: ProgressReporter?
+
+    var isBusy: Bool { running != nil }
+
+    private func makeReporter() -> ProgressReporter {
+        let r = ProgressReporter { label, done, total in
+            Task { @MainActor in
+                let ops = LibraryOps.shared
+                if ops.label != label { ops.label = label; ops.startedAt = Date() }
+                ops.done = done; ops.total = total
+            }
+        }
+        reporter = r
+        return r
+    }
+
+    /// Backs up the given camera clips after the free-space check.
+    func backUp(paths: [String], camera: Camera, app: AppModel) async {
+        guard !isBusy, !paths.isEmpty else { return }
+        running = "Backing up \(paths.count) clip\(paths.count == 1 ? "" : "s")"
+        label = "Checking free space…"; done = 0; total = 0; startedAt = Date(); outcome = nil
+        defer { running = nil; reporter = nil }
+        do {
+            let plan = try await runCore { try backupPlan(camera: camera, paths: paths) }
+            guard plan.ok else { outcome = Outcome(text: plan.message, state: .warn); return }
+            let r = makeReporter()
+            let rep = try await runCore(qos: .utility) { try runBackupSelected(camera: camera, paths: paths, sink: r) }
+            let text = "Backed up \(rep.copied), already safe \(rep.skipped), failed \(rep.failed)"
+                + (rep.errors.isEmpty ? "" : " · " + rep.errors.joined(separator: "; "))
+            outcome = Outcome(text: text, state: rep.failed > 0 ? .warn : .ok)
+            BackupStatusStore.shared.invalidate()
+            app.loadBackups()
+        } catch { outcome = Outcome(text: report("backup selected", error), state: .error) }
+    }
+
+    /// Splits clips into those with a verified backup copy and those without (checked off the main thread).
+    func splitBySafety(_ paths: [String]) async -> (safe: [String], unsafe: [String]) {
+        let safe: [String] = (try? await runCore { paths.filter { (try? hasVerifiedCopy(path: $0)) ?? false } }) ?? []
+        let set = Set(safe)
+        return (safe, paths.filter { !set.contains($0) })
+    }
+
+    /// Deletes clips from the camera's memory card, one at a time.
+    func delete(paths: [String], camera: Camera, app: AppModel) async {
+        guard !isBusy, !paths.isEmpty else { return }
+        running = "Deleting from the camera"
+        label = "Deleting…"; done = 0; total = UInt64(paths.count); startedAt = Date(); outcome = nil
+        defer { running = nil }
+        var failed: [String] = []
+        for p in paths {
+            do { try await runCore { try camera.delete(path: p) } }
+            catch { failed.append("\((p as NSString).lastPathComponent): \(report("delete", error))") }
+            done += 1
+        }
+        outcome = failed.isEmpty
+            ? Outcome(text: "Deleted \(paths.count) clip\(paths.count == 1 ? "" : "s") from the camera.", state: .ok)
+            : Outcome(text: "Deleted \(paths.count - failed.count), failed \(failed.count): " + failed.joined(separator: "; "), state: .error)
+        await app.loadMedia()
+    }
+
+    func cancel() { reporter?.cancel() }
+}
+
 struct LibraryView: View {
     @EnvironmentObject var model: AppModel
-    @State private var selection: MediaItem.ID?
-    @State private var selecting = false
+    @ObservedObject private var imports = ImportModel.shared
+    @ObservedObject private var ops = LibraryOps.shared
+    @ObservedObject private var store = BackupStatusStore.shared
+    @State private var source: LibrarySource?
+    @State private var focus: String?
     @State private var picked: Set<String> = []
-    @State private var backupStatus: String?
-    @State private var backupRunning = false
-    @State private var backupProgress: Double = 0
+    @State private var anchor: String?
     @State private var offlineSelection: String?
+    @State private var deleteCandidates: (safe: [String], unsafe: [String])?
 
-    private let columns = [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 12)]
+    private var current: LibrarySource {
+        source ?? ((model.isConnected || model.backups.isEmpty) ? .camera : .backups)
+    }
 
     var body: some View {
-        HSplitView {
-            Group {
-                if !model.isConnected && !model.backups.isEmpty {
-                    OfflineLibrary(backups: model.backups, selection: $offlineSelection)
-                } else if !model.isConnected && model.media.isEmpty {
-                    ContentUnavailableView("No camera connected",
-                        systemImage: "camera",
-                        description: Text("Connect the GoPro with a USB cable and turn it on. Clips you backed up still open from their backup folders."))
-                } else {
-                    ScrollView {
-                        if let err = model.mediaError {
-                            Text(err).foregroundStyle(.red).padding()
-                        }
-                        TermLabel("\(model.media.count) items on the camera's memory card", term: .sdCard)
-                            .font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
-                        if backupRunning { ProgressView(backupStatus ?? "Backing up…", value: backupProgress).padding(.horizontal) }
-                        else if let b = backupStatus { Text(b).foregroundStyle(.secondary).textSelection(.enabled).padding(.horizontal) }
-                        LazyVGrid(columns: columns, spacing: 12) {
-                            ForEach(model.media, id: \.path) { item in
-                                MediaTile(item: item, selected: selecting ? picked.contains(item.path) : selection == item.path)
-                                    .overlay(alignment: .topTrailing) {
-                                        if selecting {
-                                            Image(systemName: picked.contains(item.path) ? "checkmark.circle.fill" : "circle")
-                                                .font(.title2).foregroundStyle(.white, Color.accentColor).padding(6)
-                                        }
-                                    }
-                                    .onTapGesture {
-                                        if selecting {
-                                            if picked.contains(item.path) { picked.remove(item.path) } else { picked.insert(item.path) }
-                                        } else { selection = item.path }
-                                    }
+        VStack(spacing: 0) {
+            PageHeader("Library", subtitle: subtitle, overline: "Media") { headerActions }
+            Divider()
+            HSplitView {
+                sourceList
+                    .frame(minWidth: 180, idealWidth: 210, maxWidth: 280, maxHeight: .infinity)
+                mainArea
+                    .frame(minWidth: 340, idealWidth: 720, maxWidth: .infinity, maxHeight: .infinity)
+                detailArea
+                    .frame(minWidth: 300, idealWidth: 420, maxWidth: 620, maxHeight: .infinity)
+                    .background(DS.surface)
+            }
+        }
+        .pageBackground()
+        .onAppear { imports.load() }
+        .confirmationDialog(deleteTitle, isPresented: Binding(get: { deleteCandidates != nil }, set: { if !$0 { deleteCandidates = nil } }),
+                            titleVisibility: .visible) {
+            if let c = deleteCandidates {
+                if !c.safe.isEmpty {
+                    Button("Delete \(c.safe.count) backed-up clip\(c.safe.count == 1 ? "" : "s")", role: .destructive) { runDelete(c.safe) }
+                }
+                if !c.unsafe.isEmpty {
+                    Button(c.safe.isEmpty ? "Delete without a backup" : "Delete all \(c.safe.count + c.unsafe.count), including \(c.unsafe.count) without a backup",
+                           role: .destructive) { runDelete(c.safe + c.unsafe) }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: {
+            if let c = deleteCandidates {
+                Text(c.unsafe.isEmpty
+                     ? "Every picked clip has a verified backup copy, so they are safe. The files on the camera's memory card are deleted for good."
+                     : "\(c.unsafe.count) of the picked clips have no verified backup copy. Deleting those cannot be undone. Clips with a backup are safe to delete.")
+            }
+        }
+    }
+
+    private var subtitle: String {
+        switch current {
+        case .camera: return model.isConnected ? "Clips on the camera's memory card. Pick clips to back them up or free space." : "Connect the camera to see its clips."
+        case .folder: return "Clips from an SD card or folder. Files stay where they are."
+        case .backups: return "Backed-up copies on this Mac or your network drive. They open even without the camera."
+        }
+    }
+
+    @ViewBuilder private var headerActions: some View {
+        if current == .camera && model.isConnected {
+            Button { picked = picked.count == model.media.count ? [] : Set(model.media.map(\.path)) } label: {
+                Label(picked.count == model.media.count && !picked.isEmpty ? "Select none" : "Select all", systemImage: "checklist")
+            }
+            .keyboardShortcut("a", modifiers: .command)
+            .disabled(model.media.isEmpty)
+            .help("Pick every clip (⌘A)")
+        }
+        Button { refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+            .keyboardShortcut("r", modifiers: .command)
+            .help("Read the clip list again (⌘R)")
+    }
+
+    private func refresh() {
+        switch current {
+        case .camera: Task { await model.loadMedia() }
+        case .folder: imports.loadClips(force: true)
+        case .backups: model.loadBackups()
+        }
+    }
+
+    // MARK: Sources
+
+    private var sourceList: some View {
+        List(selection: Binding<LibrarySource?>(get: { current }, set: { s in
+            guard let s else { return }
+            source = s
+            if case .folder(let id) = s { imports.select(id) }
+        })) {
+            Section {
+                SourceRow(title: "Camera (USB)", icon: "camera", count: model.isConnected ? model.media.count : nil,
+                          chip: model.isConnected ? ("Connected", .ok) : ("Not connected", .neutral))
+                    .tag(LibrarySource.camera)
+            } header: { sourceHeader("Clips on the camera") }
+
+            Section {
+                ForEach(imports.sources, id: \.id) { s in
+                    SourceRow(title: s.label, icon: "sdcard", subtitle: s.path, count: nil, chip: nil)
+                        .tag(LibrarySource.folder(s.id))
+                        .contextMenu {
+                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: s.path)]) }
+                            Button("Remove from Kshan (files stay)", role: .destructive) {
+                                if current == .folder(s.id) { source = .camera }
+                                imports.remove(s)
                             }
                         }
-                        .padding()
+                }
+                Button { if let id = imports.addFolder() { source = .folder(id) } } label: {
+                    Label("Add card or folder…", systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless).foregroundStyle(DS.accent)
+                .help("Choose an SD card, USB drive or folder with clips from any camera or drone")
+            } header: { sourceHeader("SD cards and folders") }
+
+            Section {
+                SourceRow(title: "Backups", icon: "externaldrive.badge.checkmark", count: model.backups.count, chip: nil)
+                    .tag(LibrarySource.backups)
+            } header: { sourceHeader("Backed-up copies") }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(DS.background)
+    }
+
+    private func sourceHeader(_ text: String) -> some View {
+        Text(text.uppercased()).font(DS.overline).tracking(0.5).foregroundStyle(DS.textFaint)
+    }
+
+    // MARK: Main area
+
+    @ViewBuilder private var mainArea: some View {
+        switch current {
+        case .camera: cameraArea
+        case .folder: FolderClipsGrid(model: imports)
+        case .backups:
+            if model.backups.isEmpty {
+                EmptyState(icon: "externaldrive.badge.questionmark", title: "No backed-up copies yet",
+                           message: "Back up clips from the camera (pick clips, then Back up) or set up a destination on the Backup screen.")
+            } else {
+                OfflineLibrary(backups: model.backups, selection: $offlineSelection)
+            }
+        }
+    }
+
+    @ViewBuilder private var cameraArea: some View {
+        if !model.isConnected && model.media.isEmpty {
+            EmptyState(icon: "cable.connector", title: "No camera connected",
+                       message: "Connect the GoPro with a USB cable and turn it on. Clips you backed up still open from Backed-up copies on the left.",
+                       actionTitle: model.backups.isEmpty ? nil : "Show backed-up copies",
+                       action: model.backups.isEmpty ? nil : { source = .backups })
+        } else {
+            ZStack(alignment: .bottom) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DS.s3) {
+                        if let err = model.mediaError { Banner(err, state: .error) }
+                        statusLine
+                        if model.media.isEmpty && !model.loadingMedia {
+                            EmptyState(icon: "film.stack", title: "The memory card is empty",
+                                       message: "Record a clip on the Camera screen, then it shows up here.")
+                                .frame(minHeight: 260)
+                        }
+                        CameraGrid(media: model.media, focus: $focus, picked: $picked, anchor: $anchor,
+                                   onBackUp: { backUp($0) }, onDelete: { askDelete($0) })
+                    }
+                    .padding(DS.s4)
+                    .padding(.bottom, picked.isEmpty ? 0 : 64)
+                }
+                if !picked.isEmpty { actionBar }
+            }
+        }
+    }
+
+    @ViewBuilder private var statusLine: some View {
+        HStack(spacing: DS.s2) {
+            TermLabel("\(model.media.count) items on the camera's memory card", term: .sdCard)
+                .font(DS.cardTitle).foregroundStyle(DS.text)
+            if model.loadingMedia { ProgressView().controlSize(.small) }
+            Spacer()
+            if store.loaded {
+                let notBacked = model.media.filter { !store.isBackedUp($0.path) }.count
+                StatusChip(notBacked == 0 ? "All backed up" : "\(notBacked) not backed up", state: notBacked == 0 ? .ok : .warn)
+            }
+        }
+        if ops.isBusy {
+            Card(hoverLift: false) {
+                LiveProgress(label: "\(ops.running ?? "") · \(ops.label)", done: ops.done, total: ops.total,
+                             startedAt: ops.startedAt, bytes: ops.total > 1_000_000, onCancel: { ops.cancel() })
+            }
+        } else if let o = ops.outcome {
+            Banner(o.text, state: o.state) { Button("Dismiss") { ops.outcome = nil }.buttonStyle(.borderless) }
+        }
+    }
+
+    private var actionBar: some View {
+        ActionBar {
+            Text("\(picked.count) picked").font(DS.body.monospacedDigit()).foregroundStyle(DS.textMuted)
+            Button("Clear") { picked = [] }.buttonStyle(.borderless)
+            Divider().frame(height: 18)
+            Button { backUp(Array(picked)) } label: { Label("Back up (\(picked.count))", systemImage: "externaldrive.badge.plus") }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut("b", modifiers: .command)
+                .disabled(ops.isBusy || model.camera == nil)
+                .help("Copy the picked clips to your backup destinations (⌘B)")
+            Button(role: .destructive) { askDelete(Array(picked)) } label: {
+                Label("Delete from camera (\(picked.count))…", systemImage: "trash")
+            }
+            .disabled(ops.isBusy || model.camera == nil)
+        }
+    }
+
+    private func backUp(_ paths: [String]) {
+        guard let cam = model.camera else { return }
+        Task { await ops.backUp(paths: paths, camera: cam, app: model); picked = [] }
+    }
+
+    private func askDelete(_ paths: [String]) {
+        Task { deleteCandidates = await ops.splitBySafety(paths) }
+    }
+
+    private var deleteTitle: String {
+        let n = (deleteCandidates?.safe.count ?? 0) + (deleteCandidates?.unsafe.count ?? 0)
+        return "Delete \(n) clip\(n == 1 ? "" : "s") from the camera?"
+    }
+
+    private func runDelete(_ paths: [String]) {
+        guard let cam = model.camera else { return }
+        deleteCandidates = nil
+        Task {
+            await ops.delete(paths: paths, camera: cam, app: model)
+            picked.subtract(paths)
+            if let f = focus, paths.contains(f) { focus = nil }
+        }
+    }
+
+    // MARK: Detail
+
+    @ViewBuilder private var detailArea: some View {
+        switch current {
+        case .camera:
+            if let path = focus, let item = model.media.first(where: { $0.path == path }) {
+                MediaDetailView(item: item, onDeleted: { focus = nil }, onDelete: { askDelete([item.path]) }).id(item.path)
+            } else {
+                EmptyState(icon: "film", title: "Select a clip", message: "Click a clip to preview it. ⌘-click or ⇧-click picks several.")
+            }
+        case .folder:
+            if let p = imports.selectedClip, let c = imports.clips.first(where: { $0.path == p }) {
+                ImportedClipDetail(clip: c).id(c.path)
+            } else {
+                EmptyState(icon: "sparkles.rectangle.stack", title: "Select a clip",
+                           message: "Pick a clip to play it, see its flight log and find its best moments.")
+            }
+        case .backups:
+            if let p = offlineSelection, let b = model.backups.first(where: { $0.localFile == p }) {
+                OfflineDetail(backup: b).id(b.localFile)
+            } else {
+                EmptyState(icon: "externaldrive", title: "Select a backed-up clip", message: "Pick a copy to play it or show it in Finder.")
+            }
+        }
+    }
+}
+
+private struct SourceRow: View {
+    let title: String
+    let icon: String
+    var subtitle: String? = nil
+    let count: Int?
+    let chip: (String, StatusState)?
+
+    var body: some View {
+        HStack(spacing: DS.s2) {
+            Image(systemName: icon).frame(width: 18).foregroundStyle(DS.textMuted)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).lineLimit(1)
+                if let subtitle {
+                    Text(subtitle).font(DS.meta).foregroundStyle(DS.textFaint).lineLimit(1).truncationMode(.middle)
+                }
+                if let chip { StatusChip(chip.0, state: chip.1) }
+            }
+            Spacer(minLength: 0)
+            if let count { Text("\(count)").font(DS.meta.monospacedDigit()).foregroundStyle(DS.textFaint) }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// Camera clips with click, ⌘-click and ⇧-click selection and a hover checkbox.
+private struct CameraGrid: View {
+    @EnvironmentObject var model: AppModel
+    let media: [MediaItem]
+    @Binding var focus: String?
+    @Binding var picked: Set<String>
+    @Binding var anchor: String?
+    var onBackUp: ([String]) -> Void
+    var onDelete: ([String]) -> Void
+
+    private let columns = [GridItem(.adaptive(minimum: 168, maximum: 260), spacing: DS.s3)]
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: DS.s3) {
+            ForEach(media, id: \.path) { item in
+                MediaTile(item: item, focused: focus == item.path, picked: picked.contains(item.path),
+                          showCheckbox: !picked.isEmpty, onToggle: { toggle(item.path) })
+                    .onTapGesture { click(item.path) }
+                    .contextMenu { menu(for: item) }
+            }
+        }
+    }
+
+    private func toggle(_ p: String) {
+        if picked.contains(p) { picked.remove(p) } else { picked.insert(p) }
+        anchor = p
+    }
+
+    private func click(_ p: String) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.shift), let a = anchor, let i = media.firstIndex(where: { $0.path == a }),
+           let j = media.firstIndex(where: { $0.path == p }) {
+            for k in min(i, j)...max(i, j) { picked.insert(media[k].path) }
+        } else if flags.contains(.command) {
+            toggle(p)
+        } else {
+            anchor = p
+        }
+        focus = p
+    }
+
+    /// Acts on all picked clips when the clicked clip is one of them, otherwise on this clip only.
+    private func targets(_ item: MediaItem) -> [String] {
+        picked.contains(item.path) ? Array(picked) : [item.path]
+    }
+
+    @ViewBuilder private func menu(for item: MediaItem) -> some View {
+        let t = targets(item)
+        Button(t.count > 1 ? "Back up \(t.count) clips" : "Back up") { onBackUp(t) }
+            .disabled(LibraryOps.shared.isBusy)
+        if let b = model.backups.first(where: { $0.clipPath == item.path }) {
+            Button("Reveal backup in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: b.localFile)]) }
+        }
+        Button(picked.contains(item.path) ? "Unpick" : "Pick") { toggle(item.path) }
+        Divider()
+        Button(t.count > 1 ? "Delete \(t.count) clips from camera…" : "Delete from camera…", role: .destructive) { onDelete(t) }
+    }
+}
+
+/// Clips from an SD card or folder source, with the highlight finder in the detail pane.
+private struct FolderClipsGrid: View {
+    @ObservedObject var model: ImportModel
+    private let columns = [GridItem(.adaptive(minimum: 168, maximum: 260), spacing: DS.s3)]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.s3) {
+                if let b = model.busy { LiveProgress(label: b, done: 0, total: 0) }
+                if let m = model.message { Banner(m, state: .error) }
+                if model.clips.isEmpty && model.busy == nil {
+                    EmptyState(icon: "film.stack", title: "No clips found here",
+                               message: "This card or folder has no videos or photos Kshan can read.")
+                        .frame(minHeight: 260)
+                }
+                LazyVGrid(columns: columns, spacing: DS.s3) {
+                    ForEach(model.clips, id: \.path) { c in
+                        ImportTile(clip: c, selected: model.selectedClip == c.path)
+                            .onTapGesture { model.selectedClip = c.path }
+                            .contextMenu {
+                                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: c.path)]) }
+                            }
                     }
                 }
             }
-            .frame(minWidth: 380, idealWidth: 820, maxWidth: .infinity, maxHeight: .infinity)
-
-            Group {
-                if !model.isConnected, let p = offlineSelection, let b = model.backups.first(where: { $0.localFile == p }) {
-                    OfflineDetail(backup: b).id(b.localFile)
-                } else if let path = selection, let item = model.media.first(where: { $0.path == path }) {
-                    MediaDetailView(item: item, onDeleted: { selection = nil })
-                        .id(item.path)
-                } else {
-                    ContentUnavailableView("Select a clip", systemImage: "film")
-                }
-            }
-            .frame(minWidth: 320, idealWidth: 480, maxWidth: 640, maxHeight: .infinity)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .toolbar {
-            if model.isConnected {
-                Button(selecting ? "Done" : "Select") { selecting.toggle(); picked = [] }
-                if selecting {
-                    Button("Back up selected (\(picked.count))") { Task { await backupSelected() } }
-                        .disabled(picked.isEmpty || backupRunning)
-                }
-            }
-            Button { Task { await model.loadMedia() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+            .padding(DS.s4)
         }
     }
 }
 
-extension LibraryView {
-    /// Backs up only the picked clips after a free-space check.
-    func backupSelected() async {
-        guard let cam = model.camera else { return }
-        let paths = Array(picked)
-        backupRunning = true; backupProgress = 0
-        do {
-            let plan = try await runCore { try backupPlan(camera: cam, paths: paths) }
-            guard plan.ok else { backupStatus = plan.message; backupRunning = false; return }
-            let r = ProgressReporter { label, done, total in
-                Task { @MainActor in backupStatus = label; backupProgress = total > 0 ? Double(done) / Double(total) : 0 }
-            }
-            let rep = try await runCore { try runBackupSelected(camera: cam, paths: paths, sink: r) }
-            backupStatus = "Backed up \(rep.copied), already safe \(rep.skipped), failed \(rep.failed)" + (rep.errors.isEmpty ? "" : " · " + rep.errors.joined(separator: "; "))
-            selecting = false; picked = []
-            BackupBadgeCache.shared.invalidate()
-            model.loadBackups()
-        } catch { backupStatus = report("backup selected", error) }
-        backupRunning = false
-    }
-}
-
-/// Clips available from backups while the camera is unplugged.
+/// Clips available from backups, also while the camera is unplugged.
 struct OfflineLibrary: View {
     let backups: [LocalBackup]
     @Binding var selection: String?
 
     var body: some View {
         List(selection: $selection) {
-            Section("\(backups.count) backed-up clips (camera not connected)") {
+            Section {
                 ForEach(backups, id: \.localFile) { b in
-                    HStack {
-                        Image(systemName: b.localFile.lowercased().hasSuffix(".jpg") ? "photo" : "film")
+                    HStack(spacing: DS.s2) {
+                        Image(systemName: b.localFile.lowercased().hasSuffix(".jpg") ? "photo" : "film").foregroundStyle(DS.textMuted)
                         Text(URL(fileURLWithPath: b.localFile).lastPathComponent).font(.body.monospaced())
                         Spacer()
-                        Text(b.destinationName).foregroundStyle(.secondary)
-                        Text(b.sizeBytes.megabytes).foregroundStyle(.secondary).monospacedDigit()
-                    }.tag(b.localFile)
+                        StatusChip(b.destinationName, state: .ok, icon: "checkmark.seal.fill")
+                        Text(b.sizeBytes.megabytes).font(DS.meta.monospacedDigit()).foregroundStyle(DS.textFaint)
+                            .frame(width: 64, alignment: .trailing)
+                    }
+                    .padding(.vertical, 2)
+                    .tag(b.localFile)
                 }
+            } header: {
+                Text("\(backups.count) backed-up clips").font(DS.cardTitle)
             }
         }
+        .scrollContentBackground(.hidden)
     }
 }
 
 struct OfflineDetail: View {
     let backup: LocalBackup
     @State private var player: AVPlayer?
+    @State private var image: NSImage?
+
+    private var isPhoto: Bool { backup.localFile.lowercased().hasSuffix(".jpg") }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ZStack {
-                Rectangle().fill(.black)
-                if let player { VideoPlayer(player: player) }
-                else if let img = NSImage(contentsOfFile: backup.localFile) { Image(nsImage: img).resizable().scaledToFit() }
-            }.frame(minHeight: 260)
-            Text(URL(fileURLWithPath: backup.localFile).lastPathComponent).font(.title3.monospaced())
-            Text("From \(backup.destinationName) · copy checked \(Date(timeIntervalSince1970: TimeInterval(backup.verifiedAt)).formatted(date: .abbreviated, time: .shortened))").foregroundStyle(.secondary)
-            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: backup.localFile)]) }
-            Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.s3) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: DS.radiusCard).fill(.black)
+                    if let player { VideoPlayer(player: player).clipShape(RoundedRectangle(cornerRadius: DS.radiusCard)) }
+                    else if let image { Image(nsImage: image).resizable().scaledToFit() }
+                    else if isPhoto { ProgressView() }
+                }
+                .frame(minHeight: 260)
+                Text(URL(fileURLWithPath: backup.localFile).lastPathComponent).font(.title3.monospaced())
+                HStack(spacing: DS.s2) {
+                    StatusChip("In \(backup.destinationName)", state: .ok, icon: "checkmark.seal.fill")
+                    Text("Copy checked \(Date(timeIntervalSince1970: TimeInterval(backup.verifiedAt)).formatted(date: .abbreviated, time: .shortened))")
+                        .font(DS.meta).foregroundStyle(DS.textMuted)
+                }
+                Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: backup.localFile)]) } label: {
+                    Label("Reveal in Finder", systemImage: "folder")
+                }
+            }
+            .padding(DS.s4)
         }
-        .padding()
-        .onAppear { if !backup.localFile.lowercased().hasSuffix(".jpg") { player = AVPlayer(url: URL(fileURLWithPath: backup.localFile)) } }
+        .task {
+            if isPhoto {
+                let path = backup.localFile
+                if let cg = try? await runCore(qos: .utility, { downsampleFile(path, maxPixel: 1600) }) {
+                    image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                }
+            } else {
+                player = AVPlayer(url: URL(fileURLWithPath: backup.localFile))
+            }
+        }
+        .onDisappear { player?.pause() }
     }
 }
 
@@ -160,124 +547,171 @@ extension MediaItem: Identifiable {
 struct MediaTile: View {
     @EnvironmentObject var model: AppModel
     let item: MediaItem
-    let selected: Bool
+    let focused: Bool
+    var picked = false
+    var showCheckbox = false
+    var onToggle: () -> Void = {}
     @State private var image: NSImage?
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             ZStack {
-                Rectangle().fill(.quaternary)
+                Rectangle().fill(DS.sunken)
                 if let image {
                     Image(nsImage: image).resizable().scaledToFill()
                 } else {
-                    Image(systemName: item.kind == .video ? "film" : "photo").font(.largeTitle).foregroundStyle(.secondary)
+                    Image(systemName: item.kind == .video ? "film" : "photo").font(.title).foregroundStyle(DS.textFaint)
                 }
             }
-            .frame(height: 100)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Color.accentColor : .clear, lineWidth: 3))
-            Text(item.name).font(.caption.monospaced())
+            .frame(height: 104)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .topLeading) {
+                Image(systemName: item.kind == .video ? "video.fill" : "camera.fill")
+                    .font(.system(size: 9)).foregroundStyle(.white)
+                    .padding(4).background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 4)).padding(6)
+            }
+            .overlay(alignment: .topTrailing) {
+                if hovering || showCheckbox || picked {
+                    Button(action: onToggle) {
+                        Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                            .font(.title3).foregroundStyle(.white, picked ? DS.accent : Color.black.opacity(0.35))
+                            .shadow(radius: 2)
+                    }
+                    .buttonStyle(.plain).padding(5)
+                    .help(picked ? "Unpick this clip" : "Pick this clip")
+                    .accessibilityLabel(picked ? "Unpick \(item.name)" : "Pick \(item.name)")
+                }
+            }
+            .overlay(alignment: .bottomLeading) { BackupBadges(path: item.path, compact: true).padding(6) }
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .stroke(focused ? DS.accent : (picked ? DS.accent.opacity(0.6) : .clear), lineWidth: focused ? 3 : 2))
+            Text(item.name).font(.caption.monospaced()).foregroundStyle(DS.text).lineLimit(1)
             HStack {
                 Text(cameraDateText(item.createdUnix))
                 Spacer()
-                Text(item.sizeBytes.megabytes)
+                Text(item.sizeBytes.megabytes).monospacedDigit()
             }
-            .font(.callout).foregroundStyle(.secondary)
-            BackupBadges(path: item.path)
+            .font(DS.meta).foregroundStyle(DS.textMuted)
         }
-        .task {
-            guard image == nil, let cam = model.camera else { return }
+        .padding(DS.s2)
+        .background(picked ? DS.accentSoft : (hovering ? DS.surface : .clear), in: RoundedRectangle(cornerRadius: DS.radiusCard))
+        .contentShape(Rectangle())
+        .onHover { h in if reduceMotion { hovering = h } else { withAnimation(.easeOut(duration: 0.12)) { hovering = h } } }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(focused ? .isSelected : [])
+        .task(id: item.path) {
+            let key = "cam:" + item.path
+            if let hit = Thumbnails.cached(key) { image = hit; return }
+            guard let cam = model.camera else { return }
             let path = item.path
-            if let data = try? await runCore({ try cam.thumbnail(path: path) }) {
-                image = NSImage(data: data)
-            }
+            image = await Thumbnails.load(key: key, limiter: Thumbnails.cameraLimiter) { try cam.thumbnail(path: path) }
         }
     }
 }
 
 struct MediaDetailView: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var ops = LibraryOps.shared
     let item: MediaItem
     var onDeleted: () -> Void
+    var onDelete: () -> Void
 
     @State private var details: MediaDetails?
     @State private var player: AVPlayer?
     @State private var playingFull = false
     @State private var busy: String?
     @State private var progress: Double = 0
-    @State private var confirmDelete = false
     @State private var error: String?
     @State private var showEditor = false
+    @State private var localExists = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ZStack {
-                Rectangle().fill(.black)
-                if let player {
-                    VideoPlayer(player: player)
-                } else if item.kind == .photo {
-                    AsyncImage(url: model.camera.map { URL(string: $0.fileUrl(path: item.path))! }) { img in
-                        img.resizable().scaledToFit()
-                    } placeholder: { ProgressView() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.s3) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: DS.radiusCard).fill(.black)
+                    if let player {
+                        VideoPlayer(player: player).clipShape(RoundedRectangle(cornerRadius: DS.radiusCard))
+                    } else if item.kind == .photo {
+                        AsyncImage(url: model.camera.flatMap { URL(string: $0.fileUrl(path: item.path)) }) { img in
+                            img.resizable().scaledToFit()
+                        } placeholder: { ProgressView() }
+                    }
                 }
-            }
-            .frame(minHeight: 260)
+                .frame(minHeight: 240)
 
-            HStack {
-                Text(item.name).font(.title3.monospaced())
-                if playingFull { Text("Full quality").font(.caption).padding(4).background(.green.opacity(0.2), in: Capsule()) }
-                else if player != nil {
-                    Text("Quick preview").font(.caption).padding(4).background(.yellow.opacity(0.2), in: Capsule())
-                    HelpTip(term: .quickPreview)
+                HStack(spacing: DS.s2) {
+                    Text(item.name).font(.title3.monospaced()).foregroundStyle(DS.text)
+                    if playingFull { StatusChip("Full quality", state: .ok) }
+                    else if player != nil {
+                        StatusChip("Quick preview", state: .info)
+                        HelpTip(term: .quickPreview)
+                    }
+                    Spacer()
                 }
-                Spacer()
-            }
-            if let d = details {
-                HStack(spacing: 14) {
-                    if let w = d.width, let h = d.height { Text("\(w)×\(h)") }
-                    if let fps = d.fps { Text(String(format: "%.0f fps", fps)) }
-                    if let dur = d.durationS { Text("\(dur / 60)m \(dur % 60)s") }
+                HStack(spacing: DS.s3) {
+                    if let d = details {
+                        if let w = d.width, let h = d.height { Text("\(w)×\(h)") }
+                        if let fps = d.fps { Text(String(format: "%.0f fps", fps)) }
+                        if let dur = d.durationS { Text("\(dur / 60)m \(dur % 60)s") }
+                    }
                     Text(item.sizeBytes.megabytes)
-                    if d.width != nil || d.fps != nil { HelpTip(term: .resolution) }
+                    Text(cameraDateText(item.createdUnix))
+                    if details?.width != nil || details?.fps != nil { HelpTip(term: .resolution) }
                 }
-                .foregroundStyle(.secondary)
-            }
-            BackupBadges(path: item.path)
+                .font(DS.body.monospacedDigit()).foregroundStyle(DS.textMuted)
+                BackupBadges(path: item.path)
 
-            if let busy {
-                ProgressView(busy, value: progress)
-            }
-            if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+                Card("Keep it safe", systemImage: "externaldrive.badge.checkmark", term: .verifiedBackup, hoverLift: false) {
+                    if ops.isBusy {
+                        LiveProgress(label: "\(ops.running ?? "") · \(ops.label)", done: ops.done, total: ops.total,
+                                     startedAt: ops.startedAt, bytes: ops.total > 1_000_000, onCancel: { ops.cancel() })
+                    } else {
+                        HStack {
+                            Button {
+                                if let cam = model.camera { Task { await ops.backUp(paths: [item.path], camera: cam, app: model) } }
+                            } label: { Label("Back up", systemImage: "externaldrive.badge.plus").frame(minWidth: 100) }
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                            .disabled(model.camera == nil)
+                            Text(BackupStatusStore.shared.isBackedUp(item.path)
+                                 ? "Already has a verified copy. Back up again to add it to new destinations."
+                                 : "Copies this clip to every backup destination that is switched on.")
+                                .font(DS.meta).foregroundStyle(DS.textMuted).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let o = ops.outcome { Banner(o.text, state: o.state) }
+                    }
+                }
 
-            HStack {
-                if item.kind == .video {
-                    Button("Play full quality") { Task { await playFull() } }
-                        .disabled(busy != nil)
-                        .help("Copies the original, full-quality file to this Mac, then plays it")
-                    Button("Edit & publish…") { showEditor = true }
-                        .disabled(busy != nil)
+                if let busy { LiveProgress(label: busy, done: UInt64(progress * 1000), total: 1000) }
+                if let error { Banner(error, state: .error) }
+
+                HStack {
+                    if item.kind == .video {
+                        Button { Task { await playFull() } } label: { Label("Play full quality", systemImage: "play.rectangle") }
+                            .disabled(busy != nil)
+                            .help("Copies the original, full-quality file to this Mac, then plays it")
+                        Button { showEditor = true } label: { Label("Edit & publish…", systemImage: "scissors") }
+                            .disabled(busy != nil)
+                    }
+                    Spacer()
                 }
-                if FileManager.default.fileExists(atPath: localFileURL.path) {
-                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([localFileURL]) }
-                } else if let b = model.backups.first(where: { $0.clipPath == item.path }) {
-                    Button("Reveal backup in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: b.localFile)]) }
+                HStack {
+                    if localExists {
+                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([localFileURL]) }
+                    } else if let b = model.backups.first(where: { $0.clipPath == item.path }) {
+                        Button("Reveal backup in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: b.localFile)]) }
+                    }
+                    Spacer()
+                    Button("Delete from camera…", role: .destructive) { onDelete() }
+                        .disabled(busy != nil || ops.isBusy)
                 }
-                Spacer()
-                Button("Delete from camera…", role: .destructive) { confirmDelete = true }
-                    .disabled(busy != nil)
             }
-            Spacer()
+            .padding(DS.s4)
         }
-        .padding()
         .task { await load() }
         .onDisappear { player?.pause() }
-        .confirmationDialog(deleteTitle, isPresented: $confirmDelete) {
-            Button(clipHasVerifiedCopy(item.path) ? "Delete \(item.name)" : "Delete without a backup", role: .destructive) {
-                Task { await delete() }
-            }
-        } message: {
-            Text(deleteMessage)
-        }
         .sheet(isPresented: $showEditor) {
             EditPublishSheet(item: item, localFile: localFileURL.path)
         }
@@ -285,19 +719,14 @@ struct MediaDetailView: View {
 
     private var localFileURL: URL { Paths.downloads.appendingPathComponent(item.name) }
 
-    private var deleteTitle: String { "Delete \(item.name) from the camera?" }
-    private var deleteMessage: String {
-        clipHasVerifiedCopy(item.path)
-            ? "A verified backup copy exists, so the clip is safe. The file on the camera's memory card is deleted for good."
-            : "There is no verified backup copy. The file is deleted for good and cannot be recovered."
-    }
-
     private func load() async {
+        let local = localFileURL.path
+        localExists = (try? await runCore { FileManager.default.fileExists(atPath: local) }) ?? false
         guard let cam = model.camera else { return }
         let path = item.path
         details = try? await runCore { try cam.mediaDetails(path: path) }
         if item.kind == .video {
-            if FileManager.default.fileExists(atPath: localFileURL.path) {
+            if localExists {
                 player = AVPlayer(url: localFileURL); playingFull = true
             } else if let lrv = cam.lrvUrl(path: path), let url = URL(string: lrv) {
                 // Low-res preview streamed from the camera: fast scrubbing.
@@ -308,7 +737,7 @@ struct MediaDetailView: View {
 
     private func playFull() async {
         guard let cam = model.camera else { return }
-        if FileManager.default.fileExists(atPath: localFileURL.path) {
+        if localExists {
             player = AVPlayer(url: localFileURL); playingFull = true; player?.play(); return
         }
         busy = "Downloading \(item.name)…"
@@ -318,7 +747,9 @@ struct MediaDetailView: View {
         }
         let path = item.path, dest = localFileURL.path
         do {
-            _ = try await runCore { try cam.downloadTo(path: path, destFile: dest, sink: reporter) }
+            _ = try await runCore(qos: .utility) { try cam.downloadTo(path: path, destFile: dest, sink: reporter) }
+            localExists = true
+            Paths.pruneDownloads()
             player = AVPlayer(url: localFileURL)
             playingFull = true
             player?.play()
@@ -326,17 +757,5 @@ struct MediaDetailView: View {
             self.error = friendlyError(error)
         }
         busy = nil
-    }
-
-    private func delete() async {
-        guard let cam = model.camera else { return }
-        let path = item.path
-        do {
-            try await runCore { try cam.delete(path: path) }
-            await model.loadMedia()
-            onDeleted()
-        } catch {
-            self.error = friendlyError(error)
-        }
     }
 }
