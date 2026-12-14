@@ -224,12 +224,12 @@ Plans the shots for a story, then checks which ones you already have.
 
 - **Destination cards:** one card per place your clips can go. Each shows its name, whether it is
   online or not reachable, free space and when it last received a copy. The switch on the card
-  chooses whether this backup goes there. Right-click a card for **Test connection** (writes, reads
+  chooses whether this backup goes there. Click **…** on the card (or right-click it) for **Test connection** (writes, reads
   back and deletes a small test file, then shows the result), **Use in automatic backups** or
-  **Leave out of automatic backups**, **Show in Finder** and **Remove** (removes it from Kshan;
-  files already copied stay).
-- **Add a destination:** the last card. Choose **Folder or drive**, **Network drive** or
-  **Cloud (S3)**. A [network drive](glossary.md#nas-network-drive) is a storage box on your home or
+  **Leave out of automatic backups**, **Show in Finder** and **Remove destination…** (asks first, then removes it from Kshan and
+  its saved password; files already copied stay).
+- **Add a destination:** the last card. Choose **Folder or drive**, **Network drive (NAS)** or
+  **Cloud storage (S3)**. A [network drive](glossary.md#nas-network-drive) is a storage box on your home or
   office network; [cloud storage](glossary.md#cloud-storage-s3) is online storage such as Backblaze
   B2 or Amazon S3. Setup for both is in [Accounts setup](accounts-setup.md#nas-smb).
 - **Clips on the camera:** a list with a thumbnail, name, date and size for each clip, plus a chip

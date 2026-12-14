@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.5] - 2026-12-14
+
+### Changed
+- Backup page: each destination card has a **…** button with **Test connection**, automatic backups
+  on or off, **Show in Finder** and **Remove destination…**. Removing asks first and keeps the files
+  already copied there.
+
 ## [0.1.4] - 2026-12-14
 
 ### Fixed
