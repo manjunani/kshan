@@ -84,7 +84,15 @@ pub(crate) fn open() -> Result<Connection> {
             tool TEXT NOT NULL,
             decision TEXT NOT NULL,
             result_bytes INTEGER NOT NULL,
-            note TEXT NOT NULL);",
+            note TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS harness_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            who TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            what TEXT NOT NULL,
+            result TEXT NOT NULL,
+            undo TEXT);",
     )?;
     initialized().lock().unwrap_or_else(|e| e.into_inner()).insert(path);
     Ok(conn)
@@ -167,6 +175,16 @@ pub(crate) fn insert_approval(caller: &str, tool: &str, summary: &str) -> Result
     conn.execute(
         "INSERT INTO approvals (created_at, caller, tool, summary, status) VALUES (?1, ?2, ?3, ?4, 'pending')",
         params![now(), caller, tool, summary],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// A request the owner's rules decided at once (no prompt), kept so the history stays complete.
+pub(crate) fn insert_decided_approval(caller: &str, tool: &str, summary: &str, status: &str) -> Result<i64> {
+    let conn = open()?;
+    conn.execute(
+        "INSERT INTO approvals (created_at, caller, tool, summary, status, decided_at) VALUES (?1, ?2, ?3, ?4, ?5, ?1)",
+        params![now(), caller, tool, summary, status],
     )?;
     Ok(conn.last_insert_rowid())
 }

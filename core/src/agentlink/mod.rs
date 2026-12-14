@@ -8,7 +8,7 @@
 pub mod approvals;
 pub mod store;
 
-pub use approvals::{request_approval, request_approval_status, ApprovalOutcome};
+pub use approvals::{ask_owner, request_approval, request_approval_status, with_preapproval, ApprovalOutcome};
 pub use store::{
     agent_link_settings, audit_log, decide_approval, pending_approvals, set_agent_link_settings,
     AgentLinkSettings, ApprovalRequest, AuditEntry,

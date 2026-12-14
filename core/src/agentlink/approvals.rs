@@ -36,9 +36,46 @@ pub fn default_timeout_s() -> u64 {
         .unwrap_or(DEFAULT_TIMEOUT_S)
 }
 
+thread_local! {
+    /// (caller, tool) the owner's rules allow without asking, for calls on this thread.
+    static PREAPPROVED: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with one approval of `tool` for `caller` already given by the owner's rules (Allow):
+/// the next `request_approval_status` for that pair on this thread records an approved row and
+/// returns at once. Used where the approval sits deep inside a shared code path (publishing).
+pub fn with_preapproval<T>(caller: &str, tool: &str, f: impl FnOnce() -> T) -> T {
+    PREAPPROVED.with(|p| *p.borrow_mut() = Some((caller.to_string(), tool.to_string())));
+    let out = f();
+    PREAPPROVED.with(|p| *p.borrow_mut() = None);
+    out
+}
+
+fn take_preapproval(caller: &str, tool: &str) -> bool {
+    PREAPPROVED.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.as_ref().is_some_and(|(c, t)| c == caller && t == tool) {
+            *p = None;
+            true
+        } else {
+            false
+        }
+    })
+}
+
 /// Asks the user and waits. Errors with "Agent Link is off" when the switch is off.
 pub fn request_approval_status(caller: &str, tool: &str, summary: &str, timeout_s: u64) -> Result<ApprovalOutcome> {
     super::ensure_enabled()?;
+    if take_preapproval(caller, tool) {
+        store::insert_decided_approval(caller, tool, summary, "approved")?;
+        return Ok(ApprovalOutcome::Approved);
+    }
+    ask_owner(caller, tool, summary, timeout_s)
+}
+
+/// Asks the owner in the app's approvals bar and waits, whether or not Agent Link is on. Used by
+/// recipes, which the owner set up in the app.
+pub fn ask_owner(caller: &str, tool: &str, summary: &str, timeout_s: u64) -> Result<ApprovalOutcome> {
     let id = store::insert_approval(caller, tool, summary)?;
     let deadline = Instant::now() + Duration::from_secs(timeout_s);
     loop {

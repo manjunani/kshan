@@ -32,6 +32,8 @@ pub mod shotlist;
 
 // Hidden Agent Link
 pub mod agentlink;
+// Kshan as an agent harness: rules, recipes and the timeline
+pub mod harness;
 
 // Camera sources, folder import and highlights
 pub mod djisrt;
