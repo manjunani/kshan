@@ -268,7 +268,7 @@ dependencies = [
 name = "camhub-mcp"
 version = "0.1.8"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "camhub_core",
  "serde_json",
 ]
@@ -277,7 +277,7 @@ dependencies = [
 name = "camhub_core"
 version = "0.1.8"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "core-foundation",
  "hex",
