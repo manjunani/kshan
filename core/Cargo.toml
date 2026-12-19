@@ -22,7 +22,7 @@ sha2 = "0.10"
 hex = "0.4"
 url = "2"
 base64 = "0.22"
-rand = "0.9"
+rand = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 log = "0.4"
 # backup: free-space check (statvfs)
