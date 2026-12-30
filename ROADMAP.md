@@ -49,5 +49,3 @@ testing and sharing sample files ([camera support request](https://github.com/ma
 ## Quality
 
 - Opt-in crash and issue reports (no clips, no transcripts, no personal data).
-- Performance checks: scrubbing under 200 ms, no dropped frames at 4K, bitrate drop within 5 seconds
-  on a slow network.

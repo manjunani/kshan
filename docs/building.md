@@ -80,6 +80,32 @@ Run one area, for example Agent Link and the MCP server:
 cargo test -p camhub_core --test mcp --test agentlink
 ```
 
+### Performance checks
+
+```sh
+cargo test -p camhub_core --test performance -- --test-threads=1 --nocapture
+```
+
+These measure the budgets from the roadmap and print the numbers they saw:
+
+- **Scrubbing under 200 ms:** median wall time of a random-access seek plus decoding the frame
+  that lands there, after warmups. Scrubbing itself is an AVPlayer seek in the app, which cannot
+  run in a Rust test; this seek-and-decode is the equivalent core-side work and also pays the
+  ffmpeg process start, so it is the conservative side.
+- **No dropped frames at 4K:** a generated 3840x2160 30 fps clip must decode completely (every
+  frame counted) in no more wall time than its own duration, so a player never has to drop a
+  frame to stay in sync.
+- **Bitrate drop within 5 seconds:** the live supervisor, on a manual clock ticked once a second
+  as in the app, must lower the bitrate within 5 seconds of the upload turning slow.
+
+They run on their own in the `perf` CI job (serially, with `--nocapture` so the measured values
+are in the log). The median, not the worst sample, is checked for scrubbing, so one slow moment
+on a shared runner does not fail the build; all samples are printed.
+
+Note the fixtures are generated at test time (VideoToolbox on macOS, like the other test clips),
+so a 4K clip is synthetic testsrc2 footage at a fixed bitrate, not a real camera file: the check
+guards decode throughput and frame counts, not camera-specific encoding artifacts.
+
 Before sending a pull request, also run `swift build` in `app/`. See
 [CONTRIBUTING.md](../CONTRIBUTING.md).
 
@@ -89,6 +115,8 @@ Before sending a pull request, also run `swift build` in `app/`. See
 
 - **Rust core and MCP server:** installs ffmpeg with Homebrew, runs `cargo test -p camhub_core`,
   builds `camhub-mcp`, and runs `cargo audit`.
+- **Performance checks:** installs ffmpeg with Homebrew and runs the `performance` test binary
+  above, serially and with `--nocapture`, on its own runner.
 - **SwiftUI app:** runs `PROFILE=debug scripts/build-core.sh`, checks that
   `app/Sources/CamHubCore/camhub_core.swift` has no uncommitted changes, then `swift build` in `app/`.
 

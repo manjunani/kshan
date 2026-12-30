@@ -27,6 +27,18 @@ jobs:
           cargo install cargo-audit --locked
           cargo audit
 
+  perf:
+    name: Performance checks
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install ffmpeg (used by the scrubbing and 4K checks)
+        run: brew install ffmpeg
+      - name: Scrubbing under 200 ms, no dropped frames at 4K, bitrate drop within 5 s
+        run: cargo test -p camhub_core --test performance -- --test-threads=1 --nocapture
+
   app:
     name: SwiftUI app
     runs-on: macos-15

@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Performance checks in CI: scrubbing seek and decode median under 200 ms, 4K decode with no
+  dropped frames at real-time speed, and live bitrate drop within 5 seconds on a slow network
+  (`core/tests/performance.rs`, `perf` CI job).
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
